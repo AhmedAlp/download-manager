@@ -1,0 +1,48 @@
+const api = globalThis.browser ?? globalThis.chrome;
+const $ = (id) => document.getElementById(id);
+const FIELDS = ["enabled", "silent", "minSizeMB", "skipExts", "port"];
+
+function msg(text) { $("msg").textContent = text; }
+
+async function currentTab() {
+  const [tab] = await api.tabs.query({ active: true, currentWindow: true });
+  return tab;
+}
+
+async function refresh() {
+  const { status, settings } = await api.runtime.sendMessage({ type: "status" });
+  const el = $("status");
+  el.className = "status " + (status ? "on" : "off");
+  $("status-text").textContent = status
+    ? `Connected · ${status.active || 0} downloading`
+    : "DLM isn't running. Start the app to catch downloads.";
+  for (const k of FIELDS) {
+    const input = $(k);
+    if (input.type === "checkbox") input.checked = !!settings[k];
+    else input.value = settings[k];
+  }
+}
+
+for (const k of FIELDS) {
+  $(k).addEventListener("change", async (e) => {
+    const t = e.target;
+    let v = t.type === "checkbox" ? t.checked : t.type === "number" ? Number(t.value) || 0 : t.value;
+    await api.storage.local.set({ [k]: v });
+    if (k === "port") refresh();
+  });
+}
+
+$("send-page").addEventListener("click", async () => {
+  const tab = await currentTab();
+  const { ok } = await api.runtime.sendMessage({ type: "send", payload: { url: tab.url, referer: "" } });
+  msg(ok ? "Sent to DLM." : "Couldn't reach DLM. Is it running?");
+  if (ok) setTimeout(() => window.close(), 700);
+});
+
+$("send-links").addEventListener("click", async () => {
+  const tab = await currentTab();
+  const { ok, count } = await api.runtime.sendMessage({ type: "allLinks", tabId: tab.id, referer: tab.url });
+  msg(ok ? `Sent ${count} links. Review the list in DLM before adding.` : count === 0 ? "No links found on this page." : "Couldn't reach DLM. Is it running?");
+});
+
+refresh();

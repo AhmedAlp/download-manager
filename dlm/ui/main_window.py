@@ -24,6 +24,7 @@ from .theme import PALETTES, app_icon, icon, stylesheet
 class EngineEvents(QObject):
     """Moves manager events (from the engine thread) onto the UI thread."""
     event = Signal(str, object)
+    browser_add = Signal(object)
 
 
 class MainWindow(QMainWindow):
@@ -40,6 +41,8 @@ class MainWindow(QMainWindow):
         self.events = EngineEvents()
         self.events.event.connect(self._on_event)
         manager.listeners.append(lambda kind, it: self.events.event.emit(kind, it))
+        self.events.browser_add.connect(self._on_browser_add)
+        manager.start_browser_bridge(self.events.browser_add.emit)
 
         self._build()
         self.apply_theme()
@@ -481,6 +484,21 @@ class MainWindow(QMainWindow):
         elif kind == "failed" and self.tray.isVisible():
             self.tray.showMessage("Download failed", f"{it.filename or it.url}\n{it.error[:120]}",
                                   QSystemTrayIcon.Warning, 6000)
+
+    def _on_browser_add(self, data: dict):
+        urls = data.get("urls", [])
+        referer = data.get("referer", "") or ""
+        cookies = data.get("cookies", "") or ""
+        if data.get("silent"):
+            for u in urls:
+                self.m.add(u, referer=referer, cookies=cookies,
+                           filename=data.get("filename", "") if len(urls) == 1 else "")
+            return
+        if len(urls) == 1:
+            self.add_download(urls[0], referer=referer, cookies=cookies, filename=data.get("filename", "") or "")
+        else:
+            self.show_normal()
+            self.batch_add("\n".join(urls))
 
     def _on_clipboard(self):
         text = QGuiApplication.clipboard().text()

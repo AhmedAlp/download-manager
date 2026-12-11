@@ -98,6 +98,14 @@ class DownloadManager:
         self._thread.start()
         self._bg = asyncio.run_coroutine_threadsafe(self._background(), self._loop)
 
+    def start_browser_bridge(self, on_add) -> None:
+        """Listen for links sent by the browser extension. ``on_add`` runs on the engine thread."""
+        from .browser_bridge import BrowserBridge
+        self.bridge = BrowserBridge(
+            self.settings.browser_port, on_add,
+            lambda: {"active": sum(1 for i in self.items.values() if i.status == Status.DOWNLOADING.value)})
+        asyncio.run_coroutine_threadsafe(self.bridge.start(), self._loop)
+
     def shutdown(self) -> None:
         """Pause everything (keeping progress) and save. Called when the app exits."""
         fut = asyncio.run_coroutine_threadsafe(self._pause_all_and_wait(), self._loop)
