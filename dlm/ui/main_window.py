@@ -33,7 +33,7 @@ class MainWindow(QMainWindow):
         self.m = manager
         self.s = manager.settings
         self._quitting = False
-        self.setWindowTitle("DLM Download Manager")
+        self.setWindowTitle("Barq Download Manager")
         self.setWindowIcon(app_icon())
         self.resize(1180, 720)
         self.setAcceptDrops(True)
@@ -69,8 +69,15 @@ class MainWindow(QMainWindow):
         sv = QVBoxLayout(side)
         sv.setContentsMargins(10, 14, 10, 10)
         sv.setSpacing(2)
-        title = QLabel("DLM", objectName="AppTitle")
-        sv.addWidget(title)
+        brand = QHBoxLayout()
+        brand.setContentsMargins(4, 0, 0, 8)
+        logo = QLabel()
+        logo.setPixmap(app_icon().pixmap(30, 30))
+        brand.addWidget(logo)
+        title = QLabel("Barq", objectName="AppTitle")
+        brand.addWidget(title)
+        brand.addStretch()
+        sv.addLayout(brand)
         self.add_btn = QPushButton("  New download", objectName="Primary")
         self.add_btn.setMinimumHeight(38)
         self.add_btn.clicked.connect(lambda: self.add_download())
@@ -248,9 +255,9 @@ class MainWindow(QMainWindow):
 
     def _build_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)
-        self.tray.setToolTip("DLM Download Manager")
+        self.tray.setToolTip("Barq Download Manager")
         m = QMenu()
-        m.addAction("Show DLM", self.show_normal)
+        m.addAction("Show Barq", self.show_normal)
         m.addAction("New download…", lambda: self.add_download())
         m.addSeparator()
         m.addAction("Start all", self.m.resume_all)
@@ -302,7 +309,7 @@ class MainWindow(QMainWindow):
         total_speed = sum(i.speed for i in active)
         self.sb_active.setText(f"{len(active)} downloading · {queued} queued · {len(items)} total")
         self.sb_speed.setText(f"↓ {fmt.speed(total_speed) or '0 B/s'}")
-        self.tray.setToolTip(f"DLM: {len(active)} downloading, {fmt.speed(total_speed) or 'idle'}")
+        self.tray.setToolTip(f"Barq: {len(active)} downloading, {fmt.speed(total_speed) or 'idle'}")
         counts = {None: len(items), "active": len(active) + queued,
                   "completed": sum(1 for i in items if i.status == "completed"),
                   "unfinished": sum(1 for i in items if i.status != "completed"),
@@ -551,7 +558,7 @@ class MainWindow(QMainWindow):
             self.hide()
             if not getattr(self, "_told_tray", False):
                 self._told_tray = True
-                self.tray.showMessage("DLM is still running", "Downloads continue in the background. "
+                self.tray.showMessage("Barq is still running", "Downloads continue in the background. "
                                       "Right-click the tray icon to quit.", QSystemTrayIcon.Information, 4000)
             return
         self.quit()

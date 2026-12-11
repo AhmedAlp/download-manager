@@ -1,4 +1,4 @@
-"""App settings, stored as JSON in %APPDATA%\\DLM (or ~/.config/dlm elsewhere)."""
+"""App settings, stored as JSON in %APPDATA%\\Barq (or ~/.config/dlm elsewhere)."""
 from __future__ import annotations
 
 import json
@@ -11,7 +11,7 @@ from pathlib import Path
 def app_dir() -> Path:
     if sys.platform == "win32":
         base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
-        d = base / "DLM"
+        d = base / "Barq"
     else:
         d = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dlm"
     if os.environ.get("DLM_HOME"):

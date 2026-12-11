@@ -40,9 +40,9 @@ jobs:
         shell: pwsh
         run: |
           python packaging/make_icon.py
-          pyinstaller --noconfirm --windowed --name DLM --icon packaging/dlm.ico `
+          pyinstaller --noconfirm --windowed --name Barq --icon packaging/barq.ico `
             --collect-submodules yt_dlp --paths . packaging/launcher.py
-          Copy-Item -Recurse ffmpeg dist/DLM/ffmpeg
+          Copy-Item -Recurse ffmpeg dist/Barq/ffmpeg
           python tools/build_extension.py
 
       - name: Build installer
@@ -52,30 +52,30 @@ jobs:
           $env:DLM_VERSION = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "0.1.0-dev.${{ github.run_number }}" }
           $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
           if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
-          & $iscc packaging/dlm.iss
-          Compress-Archive -Path dist/DLM/* -DestinationPath dist/DLM-portable.zip
+          & $iscc packaging/barq.iss
+          Compress-Archive -Path dist/Barq/* -DestinationPath dist/Barq-portable.zip
 
       - name: Smoke test the packaged app
         shell: pwsh
         run: |
-          $p = Start-Process dist/DLM/DLM.exe -PassThru
+          $p = Start-Process dist/Barq/Barq.exe -PassThru
           Start-Sleep 8
-          if ($p.HasExited) { throw "DLM.exe exited right after starting (code $($p.ExitCode))" }
+          if ($p.HasExited) { throw "Barq.exe exited right after starting (code $($p.ExitCode))" }
           Stop-Process $p -Force
-          & dist/DLM/ffmpeg/ffmpeg.exe -version | Select-Object -First 1
+          & dist/Barq/ffmpeg/ffmpeg.exe -version | Select-Object -First 1
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DLM-Windows
+          name: Barq-Windows
           path: |
-            dist/DLM-Setup-*.exe
-            dist/DLM-portable.zip
-            dist/dlm-chromium.zip
-            dist/dlm-firefox.xpi
+            dist/Barq-Setup-*.exe
+            dist/Barq-portable.zip
+            dist/barq-extension-chromium.zip
+            dist/barq-firefox.xpi
 
       - name: Publish release
         if: github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create ${{ github.ref_name }} dist/DLM-Setup-*.exe dist/DLM-portable.zip dist/dlm-chromium.zip dist/dlm-firefox.xpi --title "DLM ${{ github.ref_name }}" --notes "Windows installer, portable zip, and browser extensions."
+        run: gh release create ${{ github.ref_name }} dist/Barq-Setup-*.exe dist/Barq-portable.zip dist/barq-extension-chromium.zip dist/barq-firefox.xpi --title "Barq ${{ github.ref_name }}" --notes "Windows installer, portable zip, and browser extensions."

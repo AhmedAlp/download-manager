@@ -2,7 +2,7 @@
 
     python tools/build_extension.py
 
-Output: dist/extension-chromium/ (load unpacked) and dist/dlm-firefox.xpi / dist/dlm-chromium.zip.
+Output: dist/extension-chromium/ (load unpacked) and dist/barq-firefox.xpi / dist/barq-extension-chromium.zip.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def build(flavor: str) -> Path:
     shutil.copytree(SRC, out)
     shutil.copy(ROOT / "extension" / f"manifest.{flavor}.json", out / "manifest.json")
     make_icons(out / "icons")
-    archive = DIST / ("dlm-firefox.xpi" if flavor == "firefox" else "dlm-chromium.zip")
+    archive = DIST / ("barq-firefox.xpi" if flavor == "firefox" else "barq-extension-chromium.zip")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(out.rglob("*")):
             if f.is_file():

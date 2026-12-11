@@ -6,7 +6,8 @@ build/
 *.part
 *.dlm.json
 .pytest_cache/
-packaging/dlm.ico
+packaging/barq.ico
+packaging/*.bmp
 packaging/icon-256.png
 ffmpeg/
 ffmpeg-tmp/

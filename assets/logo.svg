@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#7c4dff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
+  <path d="M146 34 L72 138 H120 L102 196 L184 96 H134 L150 34 Z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
+  <path d="M70 216 H186" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <text x="290" y="150" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="128" font-weight="700" fill="#4f8cff">Barq</text>
+  <text x="294" y="208" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="40" font-weight="500" fill="#8b93a5">Download Manager</text>
+</svg>

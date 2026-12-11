@@ -1,12 +1,16 @@
-# DLM: Download Manager for Windows
+<p align="center"><img src="assets/logo.svg" width="420" alt="Barq Download Manager"></p>
+
+# Barq: Download Manager for Windows
+
+*Barq* means lightning.
 
 A fast, reliable personal download manager.
 
 ## Status
 
-**Steps 1–3 of 4 done** (download engine, video fix, video sites, full UI).
+**All 4 steps done:** download engine, video fix, video sites, full UI, browser extension and Windows installer.
 
-![DLM main window](docs/screenshot-dark.png)
+![Barq main window](docs/screenshot-dark.png)
 
 - Downloads over several connections at once (default 8), and keeps every connection busy until the end by splitting the largest remaining piece.
 - Pause and resume, including after a crash or reboot (progress is saved every second to `<file>.dlm.json`).
@@ -24,7 +28,15 @@ A fast, reliable personal download manager.
 
 Next: the browser extension (Chrome, Brave, Edge, Firefox) and a Windows installer.
 
-## Run the app
+## Install
+
+Download `Barq-Setup-<version>.exe` from the latest GitHub Actions run (artifact **Barq-Windows**) or from
+Releases, and run it. It installs Barq with ffmpeg built in, adds Start menu and desktop shortcuts, and puts
+the browser extension in `<install folder>\extension`.
+
+To publish a release: `git tag v0.1.0 && git push --tags`.
+
+## Run from source
 
 ```
 pip install -r requirements.txt

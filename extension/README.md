@@ -1,14 +1,14 @@
-# DLM browser extension
+# Barq browser extension
 
-Sends your browser's downloads to the DLM app, and adds right-click options:
-**Download link with DLM**, **Download this video/audio with DLM**, **Download video on this page with DLM**
-(works on YouTube and other video sites) and **Download all links on this page with DLM**.
+Sends your browser's downloads to the Barq app, and adds right-click options:
+**Download link with Barq**, **Download this video/audio with Barq**, **Download video on this page with Barq**
+(works on YouTube and other video sites) and **Download all links on this page with Barq**.
 
-If DLM isn't running, downloads stay in the browser as usual.
+If Barq isn't running, downloads stay in the browser as usual.
 
 ## Install
 
-The Windows installer puts the extension in `C:\Program Files\DLM\extension\`.
+The Windows installer puts the extension in `C:\Program Files\Barq\extension\`.
 To build it yourself instead: `python tools/build_extension.py` (output in `dist/`).
 
 **Chrome, Brave, Edge**
@@ -18,11 +18,11 @@ To build it yourself instead: `python tools/build_extension.py` (output in `dist
 
 **Firefox**
 1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on** and choose `dlm-firefox.xpi`.
+2. Click **Load Temporary Add-on** and choose `barq-firefox.xpi`.
    (Temporary add-ons are removed when Firefox restarts. For a permanent install, the add-on has to be
    signed for free at addons.mozilla.org as an unlisted add-on, then installed from the signed `.xpi`.)
 
 ## Privacy and safety
 
-The extension only talks to DLM on your own PC (`127.0.0.1`). DLM refuses requests from web pages,
+The extension only talks to Barq on your own PC (`127.0.0.1`). Barq refuses requests from web pages,
 so a website can't start downloads on its own.

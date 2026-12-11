@@ -1,13 +1,13 @@
-// DLM browser extension: sends downloads from the browser to the DLM app.
+// Barq browser extension: sends downloads from the browser to the Barq app.
 // Works in Chrome, Brave, Edge (Manifest V3 service worker) and Firefox (background script).
 const api = globalThis.browser ?? globalThis.chrome;
 
 const DEFAULTS = {
-  enabled: true,      // catch browser downloads and send them to DLM
-  port: 51945,        // must match DLM Settings
+  enabled: true,      // catch browser downloads and send them to Barq
+  port: 51945,        // must match Barq Settings
   minSizeMB: 0,       // let the browser handle files smaller than this (when size is known)
   skipExts: "",       // e.g. "jpg, png, gif"
-  silent: false,      // start immediately, without showing DLM's Add dialog
+  silent: false,      // start immediately, without showing Barq's Add dialog
 };
 
 async function getSettings() {
@@ -82,12 +82,12 @@ api.downloads.onCreated.addListener(async (item) => {
   const size = item.totalBytes > 0 ? item.totalBytes : item.fileSize > 0 ? item.fileSize : -1;
   if (size > 0 && size < s.minSizeMB * 1024 * 1024) return;
 
-  // Hold the browser's download while we check DLM is running.
+  // Hold the browser's download while we check Barq is running.
   try { await api.downloads.pause(item.id); } catch {}
   const status = await appStatus(s.port);
   if (!status) {
     try { await api.downloads.resume(item.id); } catch {}
-    return; // DLM not running: the browser keeps the download
+    return; // Barq not running: the browser keeps the download
   }
   try { await api.downloads.cancel(item.id); } catch {}
   try { await api.downloads.erase({ id: item.id }); } catch {}
@@ -103,10 +103,10 @@ api.downloads.onCreated.addListener(async (item) => {
 // ---------------------------------------------------------------- right-click menu
 function createMenus() {
   api.contextMenus.removeAll(() => {
-    api.contextMenus.create({ id: "dlm-link", title: "Download link with DLM", contexts: ["link"] });
-    api.contextMenus.create({ id: "dlm-media", title: "Download this video/audio with DLM", contexts: ["video", "audio"] });
-    api.contextMenus.create({ id: "dlm-page", title: "Download video on this page with DLM", contexts: ["page", "frame"] });
-    api.contextMenus.create({ id: "dlm-all", title: "Download all links on this page with DLM…", contexts: ["page"] });
+    api.contextMenus.create({ id: "dlm-link", title: "Download link with Barq", contexts: ["link"] });
+    api.contextMenus.create({ id: "dlm-media", title: "Download this video/audio with Barq", contexts: ["video", "audio"] });
+    api.contextMenus.create({ id: "dlm-page", title: "Download video on this page with Barq", contexts: ["page", "frame"] });
+    api.contextMenus.create({ id: "dlm-all", title: "Download all links on this page with Barq…", contexts: ["page"] });
   });
 }
 api.runtime.onInstalled.addListener(createMenus);
@@ -125,7 +125,7 @@ async function handleMenu(info, tab) {
   const referer = info.pageUrl || tab?.url || "";
   if (info.menuItemId === "dlm-link") ok = await sendToApp({ url: info.linkUrl, referer });
   else if (info.menuItemId === "dlm-media") {
-    // A blob: video (streamed in pieces) can't be fetched directly; send the page so DLM finds the video.
+    // A blob: video (streamed in pieces) can't be fetched directly; send the page so Barq finds the video.
     const src = info.srcUrl && /^https?:/i.test(info.srcUrl) ? info.srcUrl : info.pageUrl;
     ok = await sendToApp({ url: src, referer });
   } else if (info.menuItemId === "dlm-page") ok = await sendToApp({ url: info.frameUrl || info.pageUrl, referer: "" });

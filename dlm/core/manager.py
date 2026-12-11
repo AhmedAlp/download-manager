@@ -369,7 +369,7 @@ class DownloadManager:
         if sys.platform != "win32" or action == "nothing":
             return
         if action == "shutdown":
-            subprocess.Popen(["shutdown", "/s", "/t", "60", "/c", "DLM: downloads finished"])
+            subprocess.Popen(["shutdown", "/s", "/t", "60", "/c", "Barq: downloads finished"])
         elif action == "sleep":
             subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
 

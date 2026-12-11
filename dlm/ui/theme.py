@@ -28,7 +28,7 @@ def stylesheet(theme: str) -> str:
     QMainWindow, QDialog {{ background: {c['bg']}; }}
     QWidget#Sidebar {{ background: {c['panel']}; border-right: 1px solid {c['border']}; }}
     QWidget#Content {{ background: {c['bg']}; }}
-    QLabel#AppTitle {{ font-size: 15pt; font-weight: 700; padding: 4px 6px 12px 6px; }}
+    QLabel#AppTitle {{ font-size: 15pt; font-weight: 700; padding: 0 4px; }}
     QLabel#SectionTitle {{ color: {c['muted']}; font-size: 8pt; font-weight: 600; letter-spacing: 1px;
         padding: 12px 8px 4px 8px; }}
     QLabel#Muted {{ color: {c['muted']}; }}
@@ -141,20 +141,16 @@ def icon(name: str, color: str = "#e6e8ee", size: int = 20) -> QIcon:
 
 
 def app_icon() -> QIcon:
-    """The app's own icon: a white download arrow on an accent-colored rounded square."""
+    """The app's icon (lightning bolt over a download line), rendered from the logo SVG."""
+    from ..brand import ICON_SVG
+    r = QSvgRenderer(QByteArray(ICON_SVG.encode()))
     ic = QIcon()
-    for s in (16, 24, 32, 48, 64, 128, 256):
+    for s in (16, 20, 24, 32, 40, 48, 64, 128, 256):
         pm = QPixmap(s, s)
         pm.fill(Qt.transparent)
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
-        p.setBrush(QColor(ACCENT))
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.22, s * 0.22)
-        svg = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" '
-               'stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">'
-               '<path d="M12 4v11M7 10l5 5 5-5M6 20h12"/></svg>')
-        QSvgRenderer(QByteArray(svg.encode())).render(p, QRectF(s * 0.12, s * 0.12, s * 0.76, s * 0.76))
+        r.render(p, QRectF(0, 0, s, s))
         p.end()
         ic.addPixmap(pm)
     return ic

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "DLM Download Manager",
+  "name": "Barq Download Manager",
   "version": "0.1.0",
-  "description": "Send downloads, videos and links from your browser to the DLM download manager.",
+  "description": "Send downloads, videos and links from your browser to the Barq download manager.",
   "permissions": ["downloads", "contextMenus", "cookies", "storage", "scripting", "activeTab"],
   "host_permissions": ["<all_urls>", "http://127.0.0.1/*"],
   "background": { "service_worker": "background.js" },

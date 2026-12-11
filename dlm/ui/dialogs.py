@@ -305,10 +305,10 @@ class SettingsDialog(QDialog):
         self.notify = QCheckBox("Show a notification when a download finishes")
         self.notify.setChecked(settings.notify_on_complete)
         f.addRow("", self.notify)
-        self.tray = QCheckBox("Closing the window keeps DLM running in the tray")
+        self.tray = QCheckBox("Closing the window keeps Barq running in the tray")
         self.tray.setChecked(settings.minimize_to_tray)
         f.addRow("", self.tray)
-        self.autostart = QCheckBox("Start DLM when Windows starts")
+        self.autostart = QCheckBox("Start Barq when Windows starts")
         self.autostart.setChecked(settings.start_with_windows)
         f.addRow("", self.autostart)
         tabs.addTab(g, "General")
@@ -401,8 +401,8 @@ class SettingsDialog(QDialog):
             "edge://extensions), turn on <i>Developer mode</i>, click <i>Load unpacked</i> and choose the "
             "<i>chromium</i> folder.<br><br>"
             "<b>Firefox:</b> open about:debugging, click <i>This Firefox</i> → <i>Load Temporary Add-on</i> "
-            "and choose <i>dlm-firefox.xpi</i>.<br><br>"
-            "Then right-click any link or video and choose <i>Download with DLM</i>.")
+            "and choose <i>barq-firefox.xpi</i>.<br><br>"
+            "Then right-click any link or video and choose <i>Download with Barq</i>.")
         txt.setWordWrap(True)
         txt.setTextFormat(Qt.RichText)
         bl.addWidget(txt)
@@ -455,7 +455,7 @@ class SettingsDialog(QDialog):
 
 
 def set_autostart(enabled: bool) -> None:
-    """Add/remove DLM from Windows startup (HKCU Run key)."""
+    """Add/remove Barq from Windows startup (HKCU Run key)."""
     import sys
     if sys.platform != "win32":
         return
@@ -465,10 +465,10 @@ def set_autostart(enabled: bool) -> None:
     try:
         if enabled:
             exe = sys.executable if getattr(sys, "frozen", False) else f'"{sys.executable}" -m dlm'
-            winreg.SetValueEx(key, "DLM", 0, winreg.REG_SZ, f'{exe} --minimized')
+            winreg.SetValueEx(key, "Barq", 0, winreg.REG_SZ, f'{exe} --minimized')
         else:
             try:
-                winreg.DeleteValue(key, "DLM")
+                winreg.DeleteValue(key, "Barq")
             except FileNotFoundError:
                 pass
     finally:

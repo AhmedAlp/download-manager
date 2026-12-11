@@ -1,4 +1,4 @@
-"""GUI entry point. Only one DLM runs at a time: starting it again (or a link from the
+"""GUI entry point. Only one Barq runs at a time: starting it again (or a link from the
 browser extension) is handed to the running window."""
 from __future__ import annotations
 
@@ -32,13 +32,13 @@ def main(argv: list[str] | None = None) -> int:
     if sys.platform == "win32":
         import ctypes
         try:
-            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DLM.DownloadManager")
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Barq.DownloadManager")
         except (AttributeError, OSError):
             pass
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication([sys.argv[0]])
-    app.setApplicationName("DLM")
+    app.setApplicationName("Barq")
     app.setQuitOnLastWindowClosed(False)
 
     if send_to_running({"cmd": "show", "urls": urls}):

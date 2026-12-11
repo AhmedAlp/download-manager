@@ -57,7 +57,7 @@ class BrowserBridge:
             if method == "OPTIONS":
                 return await self._send(writer, 204, None, cors_origin)
             if origin and not cors_origin:
-                return await self._send(writer, 403, {"error": "only the DLM browser extension may connect"})
+                return await self._send(writer, 403, {"error": "only the Barq browser extension may connect"})
             if method == "GET" and path == "/ping":
                 return await self._send(writer, 200, {"app": "dlm", "version": __version__, **self.status()},
                                         cors_origin)
