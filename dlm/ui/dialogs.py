@@ -143,6 +143,27 @@ class AddDialog(QDialog):
         self.playlist = QCheckBox("Download the whole playlist")
         self.playlist.setVisible(False)
         qv.addWidget(self.playlist)
+        # Extras (video sites): subtitles, chapters, cover image
+        self.extras = QWidget()
+        xl = QHBoxLayout(self.extras)
+        xl.setContentsMargins(0, 2, 0, 0)
+        xl.setSpacing(12)
+        xl.addWidget(QLabel("Subtitles"))
+        self.subs = QComboBox()
+        self.subs.setMinimumWidth(200)
+        self.subs.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.subs.setMinimumContentsLength(16)
+        xl.addWidget(self.subs)
+        self.chapters = QCheckBox("Chapters")
+        self.chapters.setToolTip("Keep the video's chapters so your player can jump between parts")
+        self.chapters.setChecked(s.embed_chapters)
+        self.cover = QCheckBox("Cover image")
+        self.cover.setToolTip("Use the video thumbnail as the file's cover picture")
+        self.cover.setChecked(s.embed_cover)
+        xl.addWidget(self.chapters)
+        xl.addWidget(self.cover)
+        xl.addStretch()
+        qv.addWidget(self.extras)
         lay.addWidget(self.quality_box)
         self.quality_box.setVisible(False)
 
@@ -165,6 +186,8 @@ class AddDialog(QDialog):
         from ..postprocess.convert import PRESETS
         for p in PRESETS.values():
             self.after.addItem(f"Convert to {p.label}  ·  {p.description}", p.key)
+        self.after.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.after.setMinimumContentsLength(20)
         form.addRow("After download", self.after)
         lay.addLayout(form)
 
@@ -262,7 +285,32 @@ class AddDialog(QDialog):
             self._add_chip(label, h, h == default)
         a = sizes.get(0)
         self._add_chip("Audio only (MP3)" + (f"\n{fmt.size(a)}" if a else ""), -1, not shown)
+        if self.subs.count() == 0:
+            self._show_subtitles(None)
         self.quality_box.setVisible(True)
+
+    def _show_subtitles(self, subs: dict | None = None, auto: dict | None = None):
+        """Fill the subtitle picker. None = not looked up yet (use the default from Settings)."""
+        self.subs.clear()
+        default = [x.strip() for x in self.m.settings.subtitle_langs.split(",") if x.strip()]
+        if subs is None:
+            self.subs.addItem("From settings" if default else "None", None)
+            return
+        self.subs.addItem("None", "")
+        for code, name in sorted(subs.items(), key=lambda kv: kv[1].lower()):
+            self.subs.addItem(name, code)
+        for code, name in sorted(auto.items(), key=lambda kv: (not kv[0].endswith("-orig"), kv[1].lower())):
+            if code not in subs:
+                self.subs.addItem(f"{name} (auto)", code)
+        if len(subs) + len(auto) > 1:
+            self.subs.addItem("All listed above", ",".join([*subs, *[c for c in auto if c not in subs]]))
+        for i in range(1, self.subs.count()):
+            code = self.subs.itemData(i) or ""
+            if "," not in code and code.split("-")[0] in default:
+                self.subs.setCurrentIndex(i)
+                break
+        if self.subs.count() == 1:
+            self.subs.setItemText(0, "None available")
 
     def _load_thumbnail(self, url: str):
         import httpx
@@ -303,6 +351,7 @@ class AddDialog(QDialog):
         self._is_site = bool(url) and (is_supported_site(url) or is_stream_manifest(url)
                                        or (self.forced_kind == "site" and url == self._initial_url))
         self.quality_box.setVisible(False)
+        self.subs.clear()
         if not url.lower().startswith(("http://", "https://")):
             self.title.setText("Paste a link to download")
             self.sub.setText("")
@@ -343,6 +392,9 @@ class AddDialog(QDialog):
             bits = [b for b in (res.site, fmt.duration(res.duration)) if b]
             self.sub.setText("  ·  ".join(bits))
             self._show_qualities(res.heights, res.sizes)
+            self._show_subtitles(res.subtitles, res.auto_subtitles)
+            self.chapters.setText(f"Chapters ({res.chapters})" if res.chapters else "Chapters")
+            self.chapters.setEnabled(bool(res.chapters))
             self._set_status("Ready: pick a quality and press Download now", "ok")
             if res.thumbnail:
                 self._load_thumbnail(res.thumbnail)
@@ -424,7 +476,9 @@ class AddDialog(QDialog):
             b = self.chip_group.checkedButton()
             v = b.property("value") if b else -2
             opts.update(kind="site", audio_only=(v == -1), max_height=v if v and v > 0 else -1,
-                        playlist=self.playlist.isVisible() and self.playlist.isChecked())
+                        playlist=self.playlist.isVisible() and self.playlist.isChecked(),
+                        sub_langs=self.subs.currentData(), cover=self.cover.isChecked(),
+                        chapters=self.chapters.isChecked() if self.chapters.isEnabled() else None)
         self.m.add(url, start=start, **opts)
         self.accept()
 
@@ -666,6 +720,15 @@ class SettingsDialog(QDialog):
             self.quality.addItem(f"{h}p", h)
         self.quality.setCurrentIndex(max(0, self.quality.findData(settings.video_quality)))
         f.addRow("Default video quality", self.quality)
+        self.sublangs = QLineEdit(settings.subtitle_langs)
+        self.sublangs.setPlaceholderText("None (e.g. en, ar, tr)")
+        f.addRow("Subtitle languages", self.sublangs)
+        self.emb_ch = QCheckBox("Keep chapters (jump between parts in your player)")
+        self.emb_ch.setChecked(settings.embed_chapters)
+        f.addRow("", self.emb_ch)
+        self.emb_cov = QCheckBox("Use the thumbnail as the cover image")
+        self.emb_cov.setChecked(settings.embed_cover)
+        f.addRow("", self.emb_cov)
         self.cookies = QComboBox()
         for label, val in (("Don't use", ""), ("Chrome", "chrome"), ("Edge", "edge"), ("Brave", "brave"),
                            ("Firefox", "firefox")):
@@ -796,6 +859,10 @@ class SettingsDialog(QDialog):
         s.fix_videos = self.fix.isChecked()
         s.convert_ts_to_mp4 = self.ts.isChecked()
         s.video_quality = self.quality.currentData()
+        s.subtitle_langs = ",".join(x.strip().lower() for x in self.sublangs.text().replace(" ", ",").split(",")
+                                    if x.strip())
+        s.embed_chapters = self.emb_ch.isChecked()
+        s.embed_cover = self.emb_cov.isChecked()
         s.cookies_from_browser = self.cookies.currentData()
         s.schedule_enabled = self.sched.isChecked()
         s.schedule_start = self.start_t.time().toString("HH:mm")

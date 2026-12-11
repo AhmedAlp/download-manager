@@ -50,6 +50,30 @@ class MediaInfo:
     entries: int = 0
     sizes: dict = field(default_factory=dict)  # height -> estimated bytes (video + audio); 0 -> audio only
     site: str = ""
+    subtitles: dict = field(default_factory=dict)  # lang code -> display name (made by people)
+    auto_subtitles: dict = field(default_factory=dict)  # lang code -> display name (auto-generated)
+    chapters: int = 0
+
+
+def _sub_names(subs: dict | None) -> dict:
+    out = {}
+    for code, tracks in (subs or {}).items():
+        if code == "live_chat" or not tracks:
+            continue
+        name = next((t.get("name") for t in tracks if t.get("name")), "") or code
+        out[code] = name
+    return out
+
+
+def pick_auto_langs(auto: dict, wanted: list[str]) -> dict:
+    """YouTube offers auto-translated captions in ~150 languages. Keep the original-language
+    track(s) ("-orig") plus the languages the user cares about."""
+    keep = {}
+    for code, name in auto.items():
+        base = code.split("-")[0]
+        if code.endswith("-orig") or base in wanted:
+            keep[code] = name
+    return keep
 
 
 def _base_opts() -> dict:
@@ -75,7 +99,11 @@ async def fetch_info(url: str) -> MediaInfo:
     heights = sorted({f["height"] for f in formats if f.get("height") and f.get("vcodec") != "none"}, reverse=True)
     return MediaInfo(info.get("title") or "video", info.get("duration"), info.get("thumbnail"), heights,
                      sizes=estimate_sizes(formats, info.get("duration")),
-                     site=info.get("extractor_key") or info.get("webpage_url_domain") or "")
+                     site=info.get("extractor_key") or info.get("webpage_url_domain") or "",
+                     subtitles=_sub_names(info.get("subtitles")),
+                     auto_subtitles=pick_auto_langs(_sub_names(info.get("automatic_captions")),
+                                                    ["en", "ar", "tr"]),
+                     chapters=len(info.get("chapters") or []))
 
 
 def _fsize(f: dict, duration: float | None) -> int:
@@ -114,6 +142,25 @@ def format_selector(max_height: int | None, audio_only: bool) -> str:
             f"bestvideo{h}+bestaudio/best{h}/best")
 
 
+def postprocessors(audio_only: bool, audio_format: str, subs: bool, chapters: bool, cover: bool) -> list[dict]:
+    """Same order as yt-dlp's own command line uses."""
+    pps: list[dict] = []
+    if subs and not audio_only:
+        # .srt next to the video (most players pick it up) and embedded in the MP4 too.
+        pps.append({"key": "FFmpegSubtitlesConvertor", "format": "srt", "when": "before_dl"})
+    if cover:
+        pps.append({"key": "FFmpegThumbnailsConvertor", "format": "jpg", "when": "before_dl"})
+    if audio_only:
+        pps.append({"key": "FFmpegExtractAudio", "preferredcodec": audio_format})
+    if subs and not audio_only:
+        pps.append({"key": "FFmpegEmbedSubtitle", "already_have_subtitle": True})
+    # Title/artist tags always; chapters only when asked (lets players jump between parts).
+    pps.append({"key": "FFmpegMetadata", "add_chapters": chapters, "add_metadata": True})
+    if cover:
+        pps.append({"key": "EmbedThumbnail", "already_have_thumbnail": False})
+    return pps
+
+
 class SiteDownloader:
     """Same interface as ``engine.Downloader``: ``await run()``, ``pause()``, ``on_progress``."""
 
@@ -124,7 +171,9 @@ class SiteDownloader:
         max_height: int | None = None,
         audio_only: bool = False,
         audio_format: str = "mp3",
-        subtitles: bool = False,
+        sub_langs: list[str] | None = None,
+        embed_chapters: bool = True,
+        embed_cover: bool = True,
         playlist: bool = False,
         connections: int = 8,
         speed_limit: int | None = None,
@@ -140,7 +189,9 @@ class SiteDownloader:
         self.max_height = max_height
         self.audio_only = audio_only
         self.audio_format = audio_format
-        self.subtitles = subtitles
+        self.sub_langs = list(sub_langs or [])  # e.g. ["en", "ar-orig"]; [] = no subtitles
+        self.embed_chapters = embed_chapters
+        self.embed_cover = embed_cover
         self.playlist = playlist
         self.connections = connections
         self.speed_limit = speed_limit
@@ -198,13 +249,16 @@ class SiteDownloader:
             opts["outtmpl"] = str(self.dest_dir / (stem.replace("%", "%%") + ".%(ext)s"))
         if self.cookies_from_browser:
             opts["cookiesfrombrowser"] = (self.cookies_from_browser,)
-        if self.audio_only:
-            opts["postprocessors"].append({"key": "FFmpegExtractAudio", "preferredcodec": self.audio_format})
-        else:
+        opts["postprocessors"] = postprocessors(self.audio_only, self.audio_format, bool(self.sub_langs),
+                                                self.embed_chapters, self.embed_cover)
+        if not self.audio_only:
             opts["merge_output_format"] = "mp4"
-        if self.subtitles:
-            opts.update(writesubtitles=True, subtitleslangs=["en.*", "ar.*", "tr.*"])
-            opts["postprocessors"].append({"key": "FFmpegEmbedSubtitle"})
+        if self.sub_langs and not self.audio_only:
+            # Ask for both kinds; yt-dlp takes the person-made track when a language has one.
+            opts.update(writesubtitles=True, writeautomaticsub=True, subtitleslangs=self.sub_langs,
+                        subtitlesformat="srt/vtt/best")
+        if self.embed_cover:
+            opts["writethumbnail"] = True
         return opts
 
     async def run(self) -> Status:

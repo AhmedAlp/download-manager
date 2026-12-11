@@ -52,6 +52,9 @@ class Settings:
     fix_videos: bool = True
     convert_ts_to_mp4: bool = True
     video_quality: int = 1080  # 0 = best available
+    subtitle_langs: str = ""  # video sites: default subtitle languages, e.g. "en,ar" ("" = none)
+    embed_chapters: bool = True  # video sites: keep chapters so players can jump between parts
+    embed_cover: bool = True  # video sites: thumbnail as the file's cover image
     theme: str = "dark"  # dark | light
     watch_clipboard: bool = True
     notify_on_complete: bool = True

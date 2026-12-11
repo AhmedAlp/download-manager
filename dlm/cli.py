@@ -78,7 +78,7 @@ def _fix(path: str) -> int:
 async def _run_site(url: str, a) -> int:
     from .sites import SiteDownloader, SiteError
     d = SiteDownloader(url, a.output_dir, max_height=a.quality, audio_only=a.audio_only,
-                       subtitles=a.subs, playlist=a.playlist, connections=a.connections,
+                       sub_langs=[x.strip() for x in a.subs.split(',') if x.strip()] if a.subs else None, playlist=a.playlist, connections=a.connections,
                        speed_limit=parse_speed(a.limit), on_progress=_printer,
                        cookies_from_browser=a.cookies_from)
     loop = asyncio.get_running_loop()
@@ -116,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     g.add_argument("--no-fix", action="store_true", help="don't fix video seeking after download")
     g.add_argument("-q", "--quality", type=int, help="video sites: max height, e.g. 1080")
     g.add_argument("-a", "--audio-only", action="store_true", help="video sites: save audio as mp3")
-    g.add_argument("--subs", action="store_true", help="video sites: embed subtitles")
+    g.add_argument("--subs", default="", metavar="LANGS", help="video sites: subtitle languages, e.g. en,ar")
     g.add_argument("--playlist", action="store_true", help="video sites: download the whole playlist")
     g.add_argument("--cookies-from", help="video sites: use login cookies from chrome/firefox/brave/edge")
     g.add_argument("--direct", action="store_true", help="never use video-site mode")

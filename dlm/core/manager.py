@@ -48,6 +48,9 @@ class Item:
     cookies: str = ""
     checksum: str = ""
     note: str = ""  # e.g. "Video fixed for instant seeking"
+    sub_langs: str | None = None  # sites: "en,ar"; None = settings default; "" = none
+    chapters: bool | None = None  # sites: None = settings default
+    cover: bool | None = None  # sites: None = settings default
     convert_to: str = ""  # preset key to convert to after download (see postprocess.convert.PRESETS)
     # Runtime only (not saved):
     speed: float = field(default=0.0, metadata={"runtime": True})
@@ -408,7 +411,11 @@ class DownloadManager:
                            on_progress=self._progress_cb(it),
                            cookies_from_browser=s.cookies_from_browser or None,
                            referer=it.referer or None,
-                           filename=it.filename if it.filename and it.filename != FETCHING else None)
+                           filename=it.filename if it.filename and it.filename != FETCHING else None,
+                           sub_langs=[x.strip() for x in (s.subtitle_langs if it.sub_langs is None
+                                                          else it.sub_langs).split(",") if x.strip()],
+                           embed_chapters=s.embed_chapters if it.chapters is None else it.chapters,
+                           embed_cover=s.embed_cover if it.cover is None else it.cover)
         self._running[it.id] = d
         if not it.filename:
             it.filename = FETCHING
