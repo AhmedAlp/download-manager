@@ -56,6 +56,7 @@ class Item:
     queue: str = "main"  # queue id (see core.queues)
     order: float = 0.0  # position in its queue; 0 = by time added
     convert_to: str = ""  # preset key to convert to after download (see postprocess.convert.PRESETS)
+    clip: dict | None = None  # keep only a part: {"start": s, "end": s, "mode": fast|exact|gif, "width", "fps"}
     # Runtime only (not saved):
     speed: float = field(default=0.0, metadata={"runtime": True})
     active_conns: int = field(default=0, metadata={"runtime": True})
@@ -241,7 +242,8 @@ class DownloadManager:
         if it:
             opts = {k: getattr(it, k) for k in ("kind", "dest_dir", "connections", "speed_limit", "max_height",
                                                 "audio_only", "playlist", "referer", "cookies", "checksum",
-                                                "queue", "sub_langs", "chapters", "cover", "convert_to")}
+                                                "queue", "sub_langs", "chapters", "cover", "convert_to",
+                                                "clip")}
             self.add(it.url, **opts)
 
     def slow_hours_active(self, now=None) -> bool:
@@ -327,6 +329,90 @@ class DownloadManager:
         self._dirty = True
         self._emit("added", new)
         self._emit("completed", new)
+
+    # ---------------------------------------------------------------- clip cutter
+    def clip_file(self, item_id: str, start: float, end: float, mode: str = "fast",
+                  width: int = 480, fps: int = 12) -> None:
+        """Cut part of a finished download (or make a GIF). The result shows up as a new item."""
+        async def go():
+            it = self.items.get(item_id)
+            if it and it.dest and Path(it.dest).exists():
+                await self._clip_to_new_item(it, it.dest, {"start": start, "end": end, "mode": mode,
+                                                            "width": width, "fps": fps})
+        asyncio.run_coroutine_threadsafe(go(), self._loop)
+
+    def clip_path(self, path: str, start: float, end: float, mode: str = "fast", width: int = 480,
+                  fps: int = 12, url: str = "") -> None:
+        """Same as clip_file, for any file on the PC (e.g. from the media library)."""
+        async def go():
+            src = Item(url=url or Path(path).as_uri(), filename=Path(path).name, dest=path,
+                       status=Status.COMPLETED.value)
+            await self._clip_to_new_item(src, path, {"start": start, "end": end, "mode": mode,
+                                                     "width": width, "fps": fps})
+        asyncio.run_coroutine_threadsafe(go(), self._loop)
+
+    @staticmethod
+    def _clip_job(src: str, clip: dict, progress) -> Path:
+        from ..postprocess.clip import cut, make_gif
+        start, end = float(clip.get("start") or 0), float(clip.get("end") or 0)
+        if clip.get("mode") == "gif":
+            return make_gif(src, start, end, int(clip.get("width") or 480), int(clip.get("fps") or 12),
+                            on_progress=progress)
+        return cut(src, start, end, exact=clip.get("mode") == "exact", on_progress=progress)
+
+    async def _clip_to_new_item(self, it: Item, src: str, clip: dict) -> None:
+        from ..postprocess.clip import ClipError
+        new = Item(url=it.url, kind=it.kind, filename=Path(src).name, status="converting",
+                   note="Cutting clip: 0%", completed_at=0.0)
+        self.items[new.id] = new
+        self._emit("added", new)
+
+        def progress(pct):
+            new.note = f"Cutting clip: {pct:.0f}%"
+        try:
+            out = await asyncio.to_thread(self._clip_job, src, clip, progress)
+        except ClipError as e:
+            new.status, new.error, new.note = Status.FAILED.value, f"Clip failed: {e}", ""
+            self._dirty = True
+            self._emit("failed", new)
+            return
+        new.dest, new.filename = str(out), out.name
+        new.size = new.downloaded = out.stat().st_size
+        new.status, new.completed_at = Status.COMPLETED.value, time.time()
+        new.note = f"Clip of {Path(src).name}"
+        self._dirty = True
+        self._emit("updated", new)
+        self._emit("completed", new)
+
+    async def _apply_clip(self, it: Item, whole_file: bool) -> None:
+        """A download that asked for only a part: cut it (direct files) and/or make the GIF, then keep
+        only the result. Video sites already downloaded just the part."""
+        from ..postprocess.clip import ClipError, media_duration
+        clip = dict(it.clip or {})
+        if not whole_file:
+            if clip.get("mode") != "gif":
+                it.note = "Only the chosen part was downloaded"
+                return
+            # The downloaded file is already the part: make the GIF from all of it.
+            clip.update(start=0, end=await asyncio.to_thread(media_duration, it.dest) or 0)
+        old = it.dest
+        it.status = "converting"
+
+        def progress(pct):
+            it.note = f"Cutting clip: {pct:.0f}%"
+        progress(0)
+        self._emit("updated", it)
+        try:
+            out = await asyncio.to_thread(self._clip_job, old, clip, progress)
+        except ClipError as e:
+            it.status = Status.COMPLETED.value
+            it.note = f"Clip failed: {e} (the whole file was kept)"
+            return
+        Path(old).unlink(missing_ok=True)  # only the part was wanted
+        it.dest, it.filename = str(out), out.name
+        it.size = it.downloaded = out.stat().st_size
+        it.status = Status.COMPLETED.value
+        it.note = "GIF made from the chosen part" if clip.get("mode") == "gif" else "Only the chosen part was kept"
 
     def settings_changed(self) -> None:
         self.settings.save()
@@ -611,6 +697,8 @@ class DownloadManager:
             return
         if s.fix_videos and is_video(it.dest):
             await self._fix_video(it)
+        if it.clip:
+            await self._apply_clip(it, whole_file=True)
         self._complete(it)
         if it.convert_to:
             await self._convert(it, it.convert_to)
@@ -643,7 +731,8 @@ class DownloadManager:
                            sub_langs=[x.strip() for x in (s.subtitle_langs if it.sub_langs is None
                                                           else it.sub_langs).split(",") if x.strip()],
                            embed_chapters=s.embed_chapters if it.chapters is None else it.chapters,
-                           embed_cover=s.embed_cover if it.cover is None else it.cover)
+                           embed_cover=s.embed_cover if it.cover is None else it.cover,
+                           clip=it.clip if not it.playlist else None)
         self._running[it.id] = d
         if not it.filename:
             it.filename = FETCHING
@@ -660,6 +749,8 @@ class DownloadManager:
                 it.filename = f"{len(d.files)} files ({d.files[0].parent.name})"
             if any(is_video(p) for p in d.files):
                 it.note = "Video checked for instant seeking"
+        if it.clip and it.dest and not it.playlist:
+            await self._apply_clip(it, whole_file=False)
         self._complete(it)
         if it.convert_to and it.dest:
             await self._convert(it, it.convert_to)

@@ -398,3 +398,8 @@ STRINGS = {
     'File type is': 'Dosya türü',
     'Extension is': 'Uzantı',
 }
+
+# Clip cutter, media library and auto-follow texts live in their own file.
+from .tr_media import STRINGS as _MEDIA  # noqa: E402
+
+STRINGS.update(_MEDIA)

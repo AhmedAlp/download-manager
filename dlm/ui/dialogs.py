@@ -218,6 +218,11 @@ class AddDialog(QDialog):
         form.addRow(tr("After download"), self.after)
         lay.addLayout(form)
 
+        # Clip cutter: only keep (or only download) a part of a video or song
+        from .clip import ClipOptions
+        self.clip_opts = ClipOptions(self)
+        lay.addWidget(self.clip_opts)
+
         # More options (collapsed)
         self.more_btn = QPushButton(tr("More options ▾"), objectName="Link")
         self.more_btn.setFlat(True)
@@ -383,6 +388,7 @@ class AddDialog(QDialog):
                                        or (self.forced_kind == "site" and url == self._initial_url))
         self.quality_box.setVisible(False)
         self.relink.setVisible(False)
+        self.clip_opts.withdraw()
         self.subs.clear()
         from ..sites.torrent import is_torrent
         if is_torrent(url):
@@ -468,6 +474,7 @@ class AddDialog(QDialog):
             self.sub.setText("  ·  ".join(bits))
             self._show_qualities(res.heights, res.sizes)
             self._show_subtitles(res.subtitles, res.auto_subtitles)
+            self.clip_opts.offer(res.duration, video=True)
             self.chapters.setText(tr("Chapters ({chapters})", chapters=res.chapters) if res.chapters else tr("Chapters"))
             self.chapters.setEnabled(bool(res.chapters))
             self._set_status(tr("Ready: pick a quality and press Download now"), "ok")
@@ -503,6 +510,8 @@ class AddDialog(QDialog):
                 self.name.setPlaceholderText(res.filename)
             self.sub.setText(f"{fmt.size(res.size)}  ·  {tr(category_for(name))}  ·  {res.url.split('/')[2]}")
             self._set_icon_thumb(CATEGORY_ICON.get(category_for(name), "file"))
+            if category_for(name) in ("Video", "Music"):
+                self.clip_opts.offer(None, video=category_for(name) == "Video")
             if res.resumable:
                 self._set_status(tr("Ready · can pause and resume"), "ok")
             else:
@@ -579,6 +588,12 @@ class AddDialog(QDialog):
                     connections=self.conns.value(), speed_limit=fmt.parse_speed(self.limit.text()),
                     checksum=self.checksum.text().strip(), referer=self.referer, cookies=self.cookies,
                     convert_to=self.after.currentData() or "", queue=self.queue.currentData() or "main")
+        clip = self.clip_opts.value()
+        if isinstance(clip, str):
+            self._set_status(clip, "err")
+            return
+        if clip:
+            opts["clip"] = clip
         if self._is_site:
             b = self.chip_group.checkedButton()
             v = b.property("value") if b else -2

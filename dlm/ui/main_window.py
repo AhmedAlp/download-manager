@@ -25,7 +25,13 @@ from .widgets import CardDelegate, SpeedGraph, StatCard
 from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
 from .i18n import queue_name, tr, tr_dynamic
+from . import player as _player  # noqa: F401 - registers the player/library/follow icons
 
+
+
+def _alive_obj(w) -> bool:
+    import shiboken6
+    return w is not None and shiboken6.isValid(w)
 
 
 def _alive(w) -> bool:
@@ -37,6 +43,7 @@ class EngineEvents(QObject):
     """Moves manager events (from the engine thread) onto the UI thread."""
     event = Signal(str, object)
     browser_add = Signal(object)
+    follow_checked = Signal(object)
 
 
 class MainWindow(QMainWindow):
@@ -61,6 +68,7 @@ class MainWindow(QMainWindow):
         self._build()
         self.apply_theme()
         self._build_tray()
+        self._start_follower()
 
         self._last_clip = QGuiApplication.clipboard().text()
         QGuiApplication.clipboard().dataChanged.connect(self._on_clipboard)
@@ -182,7 +190,12 @@ class MainWindow(QMainWindow):
         act("batch", tr("Add many"), "list", self.batch_add, "Ctrl+Shift+N")
         act("open_folder", tr("Open folder"), "folder", self.open_folder_selected)
         act("history", tr("History"), "clock", self.open_history, "Ctrl+H")
-        for key in ("open_folder", "batch", "history"):
+        tb.addSeparator()
+        act("library", tr("Library"), "library", lambda: self.open_library(), "Ctrl+L",
+            tr("Media library: play your videos and music, continue where you stopped (Ctrl+L)"))
+        act("follow", tr("Auto-follow"), "rss", lambda: self.open_follows(),
+            tip=tr("Auto-follow: download new uploads from channels, playlists, podcasts and feeds"))
+        for key in ("open_folder", "batch", "history", "library", "follow"):
             tb.widgetForAction(self.actions[key]).setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.search = QLineEdit(objectName="Search")
         self.search.setPlaceholderText(tr("Search downloads"))
@@ -871,6 +884,10 @@ class MainWindow(QMainWindow):
         c = PALETTES[self.s.theme]
         if it.status == "completed":
             m.addAction(icon("play", c["text"], 16), tr("Open"), lambda: self.open_file(it))
+        if it.status == "completed" and it.category in ("Video", "Music") and it.dest and os.path.isfile(it.dest):
+            m.addAction(icon("library", c["text"], 16), tr("Play in Barq (remembers where you stopped)"),
+                        lambda: self.open_library(it.dest))
+            m.addAction(icon("scissors", c["text"], 16), tr("Cut a clip / GIF…"), lambda: self.cut_clip(it))
         if self.m.can_preview(it):
             m.addAction(icon("eye", c["text"], 16), tr("Preview while downloading"), lambda: self.preview(it))
         m.addAction(icon("folder", c["text"], 16), tr("Show in folder"), lambda: self.reveal(it))
@@ -936,6 +953,46 @@ class MainWindow(QMainWindow):
         dlg = PreviewDialog(self.m, it, self)
         self._previews = [d for d in getattr(self, "_previews", []) if _alive(d)] + [dlg]
         dlg.show()
+
+    # ------------------------------------------------- library, clips, follow
+    def open_library(self, path: str = ""):
+        from .library import LibraryWindow
+        if not _alive_obj(getattr(self, "_library", None)):
+            self._library = LibraryWindow(self.m)
+        else:
+            self._library.reload()
+        self._library.show()
+        self._library.setWindowState(self._library.windowState() & ~Qt.WindowMinimized)
+        bring_to_front(self._library)
+        if path:
+            self._library.open_path(path)
+
+    def cut_clip(self, it):
+        from .clip import ClipDialog
+        if it.dest and os.path.isfile(it.dest):
+            ClipDialog(self.m, it.dest, it.id, self).exec()
+
+    def _start_follower(self):
+        from ..core.follow import Follower
+        self.follower = Follower(self.m)
+        self._follow_new = {f.id: f.last_new for f in self.follower.follows}
+        self.events.follow_checked.connect(self._on_follow_checked)
+        self.follower.listeners.append(self.events.follow_checked.emit)
+        self.follower.start()
+
+    def _on_follow_checked(self, f):
+        before = self._follow_new.get(f.id, 0)
+        self._follow_new[f.id] = f.last_new
+        if f.last_new and f.last_new != before and before is not None and self.s.notify_on_complete:
+            self.tray.showMessage(tr("New uploads"), tr("New from {name}: downloading now", name=f.name or f.url),
+                                  QSystemTrayIcon.Information, 5000)
+
+    def open_follows(self, url: str = ""):
+        from .follow import FollowsDialog
+        dlg = FollowsDialog(self.follower, self)
+        if url:
+            QTimer.singleShot(0, lambda: dlg.add(url))
+        dlg.exec()
 
     def refresh_link(self, it):
         from .dialogs import RefreshLinkDialog
@@ -1156,6 +1213,8 @@ class MainWindow(QMainWindow):
 
     def quit(self):
         self._quitting = True
+        if _alive_obj(getattr(self, "_library", None)):
+            self._library.shutdown()
         self.timer.stop()
         self.anim_timer.stop()
         self.tray.hide()

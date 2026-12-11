@@ -6,7 +6,10 @@ if len(sys.argv) > 2 and sys.argv[1] == "--self-test":
     results = []
     for mod in ("yt_dlp", "libtorrent", "mutagen", "PySide6.QtMultimedia", "PySide6.QtSvg",
                 "dlm.ui.lang.ar", "dlm.ui.lang.tr", "dlm.ui.smooth", "dlm.sites.scrape",
-                "gallery_dl.extractor.instagram", "gallery_dl.extractor.twitter", "gallery_dl.extractor.reddit"):
+                "gallery_dl.extractor.instagram", "gallery_dl.extractor.twitter", "gallery_dl.extractor.reddit",
+                "dlm.ui.lang.ar_media", "dlm.ui.lang.tr_media", "dlm.ui.player", "dlm.ui.library",
+                "dlm.ui.clip", "dlm.ui.follow", "dlm.core.follow", "dlm.postprocess.clip",
+                "PySide6.QtMultimediaWidgets"):
         try:
             __import__(mod)
             results.append(f"ok {mod}")

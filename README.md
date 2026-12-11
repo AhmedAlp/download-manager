@@ -42,6 +42,9 @@ A fast, reliable personal download manager.
 - **Auto-sort rules:** folders by website (Video\\YouTube, Images\\Instagram) and your own rules by website, file type or extension.
 - **Social galleries:** paste or send an Instagram, X, Reddit (and more) post, album or profile and pick its photos and videos from a gallery (gallery-dl).
 - **When done:** sleep or shut down from the status bar, with a 60-second countdown you can cancel.
+- **Clip cutter:** save part of a video or song, or make an animated GIF. Before downloading ("Only download a part" in the approve popup; video sites fetch just that part) or afterwards (right-click > Cut a clip / GIF, or from the library). Fast mode copies without quality loss; exact mode cuts on the exact frame.
+- **Media library:** a built-in player (Ctrl+L) for everything you downloaded, with speed control, full screen and play-next. It remembers where you stopped each video and continues from there.
+- **Auto-follow:** follow a YouTube channel or playlist, a podcast, an RSS/Atom feed or a channel page on other video sites; new uploads download by themselves while Barq runs. Per follow: video or audio, quality, folder, how often to check, skip uploads older than X days, keep only the newest N (older files go to the Recycle Bin). Everything is stored on your PC.
 
 Next: the browser extension (Chrome, Brave, Edge, Firefox) and a Windows installer.
 

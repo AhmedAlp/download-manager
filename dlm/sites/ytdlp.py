@@ -251,6 +251,7 @@ class SiteDownloader:
         referer: str | None = None,
         filename: str | None = None,
         cookies: str = "",
+        clip: dict | None = None,
     ):
         if yt_dlp is None:
             raise SiteError("yt-dlp is not installed")
@@ -270,6 +271,8 @@ class SiteDownloader:
         self.referer = referer
         self.cookies = cookies  # "a=1; b=2" from the browser extension (signed-in sites)
         self.filename = filename  # optional title for the saved file (streams have no title)
+        # Only download part of the video: {"start": s, "end": s, "mode": "fast" | "exact" | "gif"}
+        self.clip = clip if clip and not playlist else None
         self.status = Status.QUEUED
         self.files: list[Path] = []
         self._seen: list[tuple[str, str]] = []  # (partial, final) files of this download, for preview
@@ -342,6 +345,13 @@ class SiteDownloader:
                                                 self.embed_chapters, self.embed_cover)
         if not self.audio_only:
             opts["merge_output_format"] = "mp4"
+        if self.clip:
+            from yt_dlp.utils import download_range_func
+            start, end = float(self.clip.get("start") or 0), float(self.clip.get("end") or 0)
+            opts["download_ranges"] = download_range_func(None, [(start, end if end > start else float("inf"))])
+            # Exact cuts (and GIFs, which start on the chosen frame) need the cut points re-encoded.
+            opts["force_keyframes_at_cuts"] = self.clip.get("mode") in ("exact", "gif")
+            opts["outtmpl"] = opts["outtmpl"].replace(".%(ext)s", " (clip).%(ext)s")
         if self.sub_langs and not self.audio_only:
             # Ask for both kinds; yt-dlp takes the person-made track when a language has one.
             opts.update(writesubtitles=True, writeautomaticsub=True, subtitleslangs=self.sub_langs,

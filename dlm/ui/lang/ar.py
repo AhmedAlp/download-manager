@@ -398,3 +398,8 @@ STRINGS = {
     'File type is': 'نوع الملف',
     'Extension is': 'الامتداد',
 }
+
+# Clip cutter, media library and auto-follow texts live in their own file.
+from .ar_media import STRINGS as _MEDIA  # noqa: E402
+
+STRINGS.update(_MEDIA)

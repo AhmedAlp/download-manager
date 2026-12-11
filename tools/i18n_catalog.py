@@ -53,6 +53,16 @@ EXTRA = [
     "Website contains", "File type is", "Extension is",
 ]
 
+# Clip cutter and auto-follow (notes and errors made outside dlm/ui)
+EXTRA += [
+    "Cutting clip: {pct}%", "Clip failed: {error}", "Clip of {name}", "Clip failed: {error} (the whole file was kept)",
+    "Only the chosen part was downloaded", "GIF made from the chosen part", "Only the chosen part was kept",
+    "The start is after the end of the file", "The end must be after the start", "A GIF can be at most 2 minutes long",
+    "Only videos can be made into a GIF", "The file is gone", "Cancelled",
+    "You already follow this", "That address isn't a feed", "The site answered HTTP {code}",
+    "Nothing found at that address",
+]
+
 
 def catalog() -> list[str]:
     keys: dict[str, None] = {}
