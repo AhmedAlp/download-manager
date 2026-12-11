@@ -16,7 +16,7 @@ COL_NAME, COL_SIZE, COL_PROGRESS, COL_SPEED, COL_ETA, COL_STATUS, COL_ADDED = ra
 
 STATUS_TEXT = {
     "queued": "Queued", "probing": "Connecting", "downloading": "Downloading", "paused": "Paused",
-    "verifying": "Checking", "completed": "Completed", "failed": "Failed",
+    "verifying": "Checking", "completed": "Completed", "failed": "Failed", "converting": "Converting",
 }
 CATEGORY_ICON = {"Video": "video", "Music": "music", "Documents": "doc", "Compressed": "archive",
                  "Programs": "app", "Images": "image", "Other": "file"}

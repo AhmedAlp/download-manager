@@ -160,6 +160,12 @@ class AddDialog(QDialog):
         self.folder = QLineEdit("")
         self.folder.setPlaceholderText(f"Automatic: {s.download_dir}\\<type>")
         form.addRow("Folder", folder_row(self, self.folder))
+        self.after = QComboBox()
+        self.after.addItem("Keep as is", "")
+        from ..postprocess.convert import PRESETS
+        for p in PRESETS.values():
+            self.after.addItem(f"Convert to {p.label}  ·  {p.description}", p.key)
+        form.addRow("After download", self.after)
         lay.addLayout(form)
 
         # More options (collapsed)
@@ -412,7 +418,8 @@ class AddDialog(QDialog):
             return
         opts = dict(filename=self.name.text().strip(), dest_dir=self.folder.text().strip(),
                     connections=self.conns.value(), speed_limit=fmt.parse_speed(self.limit.text()),
-                    checksum=self.checksum.text().strip(), referer=self.referer, cookies=self.cookies)
+                    checksum=self.checksum.text().strip(), referer=self.referer, cookies=self.cookies,
+                    convert_to=self.after.currentData() or "")
         if self._is_site:
             b = self.chip_group.checkedButton()
             v = b.property("value") if b else -2

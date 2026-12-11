@@ -48,6 +48,7 @@ class Item:
     cookies: str = ""
     checksum: str = ""
     note: str = ""  # e.g. "Video fixed for instant seeking"
+    convert_to: str = ""  # preset key to convert to after download (see postprocess.convert.PRESETS)
     # Runtime only (not saved):
     speed: float = field(default=0.0, metadata={"runtime": True})
     active_conns: int = field(default=0, metadata={"runtime": True})
@@ -237,6 +238,44 @@ class DownloadManager:
                 self._emit("updated", it)
         asyncio.run_coroutine_threadsafe(go(), self._loop)
 
+    def convert_file(self, item_id: str, preset: str) -> None:
+        """Convert a finished download (e.g. to MP3). The result shows up as a new item."""
+        async def go():
+            it = self.items.get(item_id)
+            if it and it.dest and Path(it.dest).exists():
+                await self._convert(it, preset)
+        asyncio.run_coroutine_threadsafe(go(), self._loop)
+
+    async def _convert(self, it: Item, preset: str) -> None:
+        from ..postprocess.convert import PRESETS, ConvertError, convert
+        p = PRESETS.get(preset)
+        if not p:
+            return
+        old_note = it.note
+        old_status = it.status
+
+        def progress(pct):
+            it.note = f"Converting to {p.label}: {pct:.0f}%"
+        it.status = "converting"
+        progress(0)
+        self._emit("updated", it)
+        try:
+            out = await asyncio.to_thread(convert, it.dest, preset, progress)
+        except ConvertError as e:
+            it.status = old_status
+            it.note = f"Conversion failed: {e}"
+            self._emit("updated", it)
+            return
+        it.status = old_status
+        it.note = old_note
+        new = Item(url=it.url, kind=it.kind, filename=out.name, dest=str(out), status=Status.COMPLETED.value,
+                   size=out.stat().st_size, downloaded=out.stat().st_size, completed_at=time.time(),
+                   note=f"Converted from {Path(it.dest).name} ({p.label})")
+        self.items[new.id] = new
+        self._dirty = True
+        self._emit("added", new)
+        self._emit("completed", new)
+
     def settings_changed(self) -> None:
         self.settings.save()
         self._loop.call_soon_threadsafe(self._limiter.set_rate, self.settings.global_speed_limit or None)
@@ -343,6 +382,8 @@ class DownloadManager:
         if s.fix_videos and is_video(it.dest):
             await self._fix_video(it)
         self._complete(it)
+        if it.convert_to:
+            await self._convert(it, it.convert_to)
 
     @staticmethod
     async def _is_web_page(url: str, headers: dict) -> bool:
@@ -385,6 +426,8 @@ class DownloadManager:
             if any(is_video(p) for p in d.files):
                 it.note = "Video checked for instant seeking"
         self._complete(it)
+        if it.convert_to and it.dest:
+            await self._convert(it, it.convert_to)
 
     async def _fix_video(self, it: Item, force: bool = False) -> None:
         it.status = Status.VERIFYING.value

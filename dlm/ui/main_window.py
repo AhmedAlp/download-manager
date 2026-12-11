@@ -599,6 +599,12 @@ class MainWindow(QMainWindow):
                     lambda: [self.m.redownload(i.id) for i in sel])
         if it.status == "completed" and it.category == "Video":
             m.addAction(icon("wand", c["text"], 16), "Fix video seeking", lambda: self.m.fix_video_file(it.id))
+        if it.status == "completed" and it.category in ("Video", "Music") and it.dest:
+            from ..postprocess.convert import available_for
+            cm = m.addMenu(icon("refresh", c["text"], 16), "Convert to")
+            for p in available_for(it.dest):
+                a = cm.addAction(p.label, lambda k=p.key: self.m.convert_file(it.id, k))
+                a.setToolTip(p.description)
         lm = m.addMenu(icon("gauge", c["text"], 16), "Speed limit")
         for label, bps in (("Unlimited", 0), ("200 KB/s", 200 * 1024), ("500 KB/s", 500 * 1024),
                            ("1 MB/s", 1024**2), ("3 MB/s", 3 * 1024**2)):

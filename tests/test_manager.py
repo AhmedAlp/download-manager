@@ -97,3 +97,24 @@ def test_duplicate_detection_after_remove(server, tmp_path, monkeypatch):
     d = m.find_duplicate(server.url)
     assert d["where"] == "history" and d["dest"] == it.dest
     m.shutdown()
+
+
+def test_convert_finished_download_adds_new_item(tmp_path, monkeypatch):
+    import shutil
+    import subprocess
+    import pytest
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg not installed")
+    monkeypatch.setenv("DLM_HOME", str(tmp_path / "home"))
+    f = tmp_path / "song.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=duration=2", "-f", "lavfi",
+                    "-i", "sine=duration=2", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(f)],
+                   check=True)
+    m = DownloadManager(Settings(download_dir=str(tmp_path)), db_path=tmp_path / "db.json")
+    m.start()
+    it = m.add("https://example.com/song.mp4", start=False, kind="direct")
+    it.status, it.dest, it.filename = "completed", str(f), f.name
+    m.convert_file(it.id, "mp3")
+    assert wait_for(lambda: any(i.filename == "song (MP3).mp3" for i in m.items.values()))
+    assert it.status == "completed"
+    m.shutdown()
