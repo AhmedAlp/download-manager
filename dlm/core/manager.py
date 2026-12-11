@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import subprocess
 import sys
 import threading
@@ -236,6 +237,45 @@ class DownloadManager:
             self._dirty = True
             self._emit("removed", it)
         asyncio.run_coroutine_threadsafe(go(), self._loop)
+
+    def move_files(self, item_ids: list[str], folder: str):
+        """Move finished files to another folder; downloads that have not started yet will save there.
+
+        Downloads in progress or paused part-way keep their folder (their partial files stay put).
+        Returns a future with (moved, skipped)."""
+        async def go():
+            moved = skipped = 0
+            Path(folder).mkdir(parents=True, exist_ok=True)
+            for i in item_ids:
+                it = self.items.get(i)
+                if not it:
+                    continue
+                if it.status == Status.COMPLETED.value and it.dest and os.path.isfile(it.dest):
+                    src = Path(it.dest)
+                    if src.parent.resolve() == Path(folder).resolve():
+                        continue
+                    target = Path(folder) / src.name
+                    n = 1
+                    while target.exists():
+                        target = Path(folder) / f"{src.stem} ({n}){src.suffix}"
+                        n += 1
+                    try:
+                        await asyncio.to_thread(shutil.move, str(src), str(target))
+                    except OSError:
+                        skipped += 1
+                        continue
+                    it.dest, it.dest_dir = str(target), folder
+                    moved += 1
+                elif i not in self._running and it.downloaded <= 0:
+                    it.dest_dir, it.dest = folder, ""
+                    moved += 1
+                else:
+                    skipped += 1
+                    continue
+                self._emit("updated", it)
+            self._dirty = True
+            return moved, skipped
+        return asyncio.run_coroutine_threadsafe(go(), self._loop)
 
     def redownload(self, item_id: str) -> None:
         it = self.items.get(item_id)

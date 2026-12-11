@@ -20,6 +20,7 @@ TILE_COLORS = {
 }
 
 ROW_H = 74
+COMPACT_H = 46
 
 
 def _rounded(p: QPainter, r: QRectF, radius: float, brush, pen=Qt.NoPen):
@@ -55,13 +56,168 @@ class CardDelegate(QStyledItemDelegate):
             self._icon_cache[key] = icon(name, color, size).pixmap(size, size)
         return self._icon_cache[key]
 
+    compact = True  # one slim table-like row per download (False: the larger cards)
+
     def sizeHint(self, opt, index):
-        return QSize(opt.rect.width(), ROW_H)
+        return QSize(opt.rect.width(), COMPACT_H if self.compact else ROW_H)
 
     # Geometry shared by paint() and editorEvent()
+    def _card(self, rect: QRect) -> QRectF:
+        return QRectF(rect).adjusted(2, 1, -4, -1) if self.compact else QRectF(rect).adjusted(2, 3, -4, -3)
+
     @staticmethod
-    def _card(rect: QRect) -> QRectF:
-        return QRectF(rect).adjusted(2, 3, -4, -3)
+    def columns(width: float) -> list[tuple[str, float, float]]:
+        """Compact-view columns as (key, x, width) from the row's left edge; narrow windows drop some."""
+        right = [("added", 92), ("status", 108), ("eta", 82), ("speed", 92), ("size", 132)]
+        drop = {"added": 1020, "eta": 900, "speed": 780}
+        right = [(k, w) for k, w in right if width >= drop.get(k, 0)]
+        cols = [("check", 10, 20), ("icon", 38, 30)]
+        x = width - 12
+        tail = []
+        for k, w in right:
+            x -= w
+            tail.insert(0, (k, x, w))
+        cols.append(("name", 80, x - 80 - 12))
+        return cols + tail
+
+    def check_rect(self, rect: QRect) -> QRectF:
+        card = self._card(rect)
+        return self._m(card, QRectF(card.x() + 10, card.center().y() - 9, 18, 18))
+
+    def _shown_pct(self, it: Item) -> float:
+        real = 100.0 if it.status == "completed" else it.percent
+        shown = self._shown.get(it.id, real)
+        if it.status != "downloading" or real < shown:
+            shown = real  # jump when paused, finished, or restarted
+        else:
+            shown += (real - shown) * 0.18  # glide between the twice-a-second updates
+            if real - shown < 0.05:
+                shown = real
+        self._shown[it.id] = shown
+        if it.status == "downloading":
+            self.animating = True
+        return shown
+
+    def _paint_compact(self, p: QPainter, opt, index, it: Item):
+        c = self.c
+        card = self._card(opt.rect)
+        selected = bool(opt.state & QStyle.State_Selected)
+        hovered = index.row() == self.hover_row
+        rtl = self._rtl()
+        if selected or hovered:
+            _rounded(p, card, 8, QColor(c["sel"] if selected else c["hover"]))
+        else:  # hairline between rows
+            p.setPen(QPen(QColor(c["border"]), 1))
+            p.drawLine(QPointF(card.left() + 8, card.bottom()), QPointF(card.right() - 8, card.bottom()))
+        cols = {k: (x, w) for k, x, w in self.columns(card.width())}
+
+        def cell(key):
+            x, w = cols[key]
+            return self._m(card, QRectF(card.x() + x, card.y(), w, card.height()))
+        align = Qt.AlignAbsolute | (Qt.AlignRight if rtl else Qt.AlignLeft)
+
+        # Checkbox: shows the selection; click it to add or remove a row
+        cb = self.check_rect(opt.rect)
+        if selected:
+            _rounded(p, cb, 5, QColor(c["accent"]))
+            p.setPen(QPen(QColor("#ffffff"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            ctr = cb.center()
+            p.drawPolyline([ctr + QPointF(-4.5, 0.5), ctr + QPointF(-1.2, 3.8), ctr + QPointF(4.5, -3.2)])
+        else:
+            _rounded(p, cb.adjusted(0.5, 0.5, -0.5, -0.5), 5, Qt.NoBrush,
+                     QPen(QColor(c["muted"] if hovered else c["border"]), 1.4))
+
+        # File-type tile
+        cat = it.category
+        tc = QColor(TILE_COLORS.get(cat, TILE_COLORS["Other"]))
+        tile_bg = QColor(tc)
+        tile_bg.setAlpha(46)
+        tx, _tw = cols["icon"]
+        tile = self._m(card, QRectF(card.x() + tx, card.center().y() - 14, 28, 28))
+        _rounded(p, tile, 8, tile_bg)
+        p.drawPixmap(int(tile.center().x() - 8), int(tile.center().y() - 8),
+                     self._icon(CATEGORY_ICON.get(cat, "file"), tc.name(), 16))
+
+        st_color = QColor({"completed": c["ok"], "failed": c["err"], "paused": c["warn"],
+                           "downloading": c["accent"]}.get(it.status, c["muted"]))
+        buttons = self._buttons(opt.rect, it) if hovered else []
+
+        # Name, with a thin progress line under it while not finished
+        nx, nw = cols["name"]
+        if buttons:  # don't run the name under the hover buttons
+            first = min(r.left() for *_x, r in buttons) if not rtl else None
+            if first is not None:
+                nw = min(nw, first - card.x() - nx - 10) if first - card.x() - nx - 10 < nw else nw
+        f = QFont(opt.font)
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        p.setPen(QColor(c["text"]))
+        unfinished = it.status != "completed"
+        name_r = QRectF(card.x() + nx, card.y() + (6 if unfinished else 0), nw, 18 if unfinished else card.height())
+        p.drawText(self._m(card, name_r), align | Qt.AlignVCenter,
+                   QFontMetrics(f).elidedText(display_name(it), Qt.ElideMiddle, int(nw)))
+        if unfinished:
+            bar = QRectF(card.x() + nx, card.y() + 29, cols["name"][1], 4)
+            _rounded(p, self._m(card, bar), 2, QColor(c["track"]))
+            pct = self._shown_pct(it)
+            if pct > 0:
+                fill = self._m(card, QRectF(bar.x(), bar.y(), max(4.0, bar.width() * pct / 100), bar.height()))
+                if it.status == "downloading":
+                    g = QLinearGradient(fill.topRight(), fill.topLeft()) if rtl else \
+                        QLinearGradient(fill.topLeft(), fill.topRight())
+                    g.setColorAt(0, QColor("#4f8cff"))
+                    g.setColorAt(1, QColor("#7c4dff"))
+                    _rounded(p, fill, 2, QBrush(g))
+                else:
+                    _rounded(p, fill, 2, st_color)
+
+        # Data cells
+        mf = QFont(opt.font)
+        mf.setPointSizeF(opt.font.pointSizeF() - 0.5)
+        p.setFont(mf)
+        num_align = Qt.AlignAbsolute | (Qt.AlignLeft if rtl else Qt.AlignRight) | Qt.AlignVCenter
+
+        def text(key, value, color=None):
+            if key in cols and value:
+                r = cell(key).adjusted(4, 0, -8, 0)
+                p.setPen(QColor(color or c["muted"]))
+                p.drawText(r, num_align, QFontMetrics(mf).elidedText(value, Qt.ElideRight, int(r.width())))
+        if it.size > 0 and it.status != "completed":
+            size = tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
+        else:
+            size = fmt.size(it.size) if it.size > 0 else (fmt.size(it.downloaded) if it.downloaded > 0 else "—")
+        if not buttons or rtl:
+            text("size", size, c["text"])
+        if buttons:
+            for name, _tip, r in buttons:
+                hot = self.hover_btn == name
+                _rounded(p, r, 7, QColor(c["panel2"] if not hot else c["accent"]),
+                         QPen(QColor(c["border"]), 1) if not hot else Qt.NoPen)
+                ic = "dots" if name == "more" else name
+                p.drawPixmap(int(r.center().x() - 8), int(r.center().y() - 8),
+                             self._icon(ic, "#ffffff" if hot else c["text"], 16))
+            return
+        if it.status == "downloading":
+            text("speed", fmt.speed(it.speed), c["accent"])
+            text("eta", fmt.duration(it.eta) if it.eta else "")
+        text("added", fmt.when(it.completed_at if it.status == "completed" else it.added_at))
+        if "status" in cols:
+            sf = QFont(opt.font)
+            sf.setPointSizeF(opt.font.pointSizeF() - 1)
+            sf.setWeight(QFont.DemiBold)
+            p.setFont(sf)
+            label = (f"{it.percent:.0f}%" if it.status == "downloading" and it.size > 0
+                     else tr(STATUS_TEXT.get(it.status, it.status)))
+            if getattr(it, "scan", "") == "threat":
+                label, st_color = tr("Threat"), QColor(c["err"])
+            sx, sw = cols["status"]
+            tw = min(QFontMetrics(sf).horizontalAdvance(label) + 18, sw - 8)
+            pill = self._m(card, QRectF(card.x() + sx + sw - tw - 8, card.center().y() - 10, tw, 20))
+            pb = QColor(st_color)
+            pb.setAlpha(38)
+            _rounded(p, pill, 10, pb)
+            p.setPen(st_color)
+            p.drawText(pill, Qt.AlignCenter, QFontMetrics(sf).elidedText(label, Qt.ElideRight, int(tw - 8)))
 
     @staticmethod
     def _rtl() -> bool:
@@ -86,11 +242,12 @@ class CardDelegate(QStyledItemDelegate):
             names.append(("play", "Open"))
         names += [("folder", "Show in folder"), ("more", "More")]
         out = []
-        x = card.right() - 14
+        size = 26 if self.compact else 32
+        x = card.right() - (10 if self.compact else 14)
         for name, tip in reversed(names):
-            r = QRectF(x - 32, card.center().y() - 16, 32, 32)
+            r = QRectF(x - size, card.center().y() - size / 2, size, size)
             out.insert(0, (name, tr(tip), self._m(card, r)))
-            x -= 38
+            x -= size + 6
         return out
 
     def paint(self, p: QPainter, opt, index):
@@ -100,6 +257,10 @@ class CardDelegate(QStyledItemDelegate):
         c = self.c
         p.save()
         p.setRenderHint(QPainter.Antialiasing)
+        if self.compact:
+            self._paint_compact(p, opt, index, it)
+            p.restore()
+            return
         card = self._card(opt.rect)
         selected = bool(opt.state & QStyle.State_Selected)
         hovered = index.row() == self.hover_row
@@ -156,18 +317,7 @@ class CardDelegate(QStyledItemDelegate):
         # Progress bar
         bar = QRectF(text_x, card.y() + 38, right_edge - text_x, 6)
         _rounded(p, self._m(card, bar), 3, QColor(c["track"]))
-        real = 100.0 if it.status == "completed" else it.percent
-        shown = self._shown.get(it.id, real)
-        if it.status != "downloading" or real < shown:
-            shown = real  # jump when paused, finished, or restarted
-        else:
-            shown += (real - shown) * 0.18  # glide between the twice-a-second updates
-            if real - shown < 0.05:
-                shown = real
-        self._shown[it.id] = shown
-        if it.status == "downloading":
-            self.animating = True
-        pct = shown
+        pct = self._shown_pct(it)
         if pct > 0:
             fill = self._m(card, QRectF(bar.x(), bar.y(), max(6.0, bar.width() * pct / 100), bar.height()))
             if it.status == "downloading":
@@ -243,6 +393,15 @@ class CardDelegate(QStyledItemDelegate):
         it = index.data(ItemRole)
         if it is None:
             return False
+        if self.compact and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick) \
+                and event.button() == Qt.LeftButton and self.check_rect(opt.rect).adjusted(-6, -8, 6, 8).contains(
+                    event.position()):
+            if event.type() == QEvent.MouseButtonPress:
+                from PySide6.QtCore import QItemSelectionModel
+                view = self.parent()
+                view.selectionModel().select(index, QItemSelectionModel.Toggle | QItemSelectionModel.Rows)
+                view.selectionModel().setCurrentIndex(index, QItemSelectionModel.NoUpdate)
+            return True  # the checkbox adds/removes this row without touching the others
         if event.type() == QEvent.MouseMove:
             btn = ""
             for name, _tip, r in self._buttons(opt.rect, it):
@@ -359,3 +518,113 @@ class StatCard(QWidget):
     def set(self, value: str, sub: str = ""):
         self.value.setText(value)
         self.sub.setText(sub)
+
+
+class ListHeader(QWidget):
+    """Column titles over the compact list: click one to sort by it, the box to select all."""
+
+    sort_requested = Signal(str)   # column key
+    select_all = Signal(bool)
+
+    LABELS = {"name": "Name", "size": "Size", "speed": "Speed", "eta": "Time left", "status": "Status",
+              "added": "Added"}
+
+    def __init__(self, view, theme="dark"):
+        super().__init__()
+        self.view = view
+        self.c = PALETTES[theme]
+        self.sort_key, self.ascending = "added", False
+        self.check_state = 0  # 0 none, 1 some, 2 all
+        self.setFixedHeight(30)
+        self.setMouseTracking(True)
+        self._hover = ""
+
+    def set_theme(self, theme):
+        self.c = PALETTES[theme]
+        self.update()
+
+    def set_sort(self, key: str, ascending: bool):
+        self.sort_key, self.ascending = key, ascending
+        self.update()
+
+    def set_check_state(self, st: int):
+        if st != self.check_state:
+            self.check_state = st
+            self.update()
+
+    def _geom(self):
+        vp = self.view.viewport()
+        x0 = vp.mapTo(self.window(), vp.rect().topLeft()).x() - self.mapTo(self.window(), self.rect().topLeft()).x()
+        card = QRectF(x0 + 2, 0, vp.width() - 6, self.height())
+        return card, CardDelegate.columns(card.width())
+
+    def _rect(self, card, x, w):
+        return CardDelegate._m(card, QRectF(card.x() + x, 0, w, self.height()))
+
+    def _hit(self, pos) -> str:
+        card, cols = self._geom()
+        for k, x, w in cols:
+            if k != "icon" and self._rect(card, x, w).adjusted(-4, 0, 4, 0).contains(QPointF(pos)):
+                return k
+        return ""
+
+    def mouseMoveEvent(self, e):
+        h = self._hit(e.position())
+        if h != self._hover:
+            self._hover = h
+            self.setCursor(Qt.PointingHandCursor if h else Qt.ArrowCursor)
+            self.update()
+
+    def leaveEvent(self, e):
+        self._hover = ""
+        self.update()
+
+    def mousePressEvent(self, e):
+        k = self._hit(e.position())
+        if k == "check":
+            self.select_all.emit(self.check_state != 2)
+        elif k:
+            self.sort_requested.emit(k)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        c = self.c
+        card, cols = self._geom()
+        rtl = CardDelegate._rtl()
+        f = QFont(self.font())
+        f.setPointSizeF(self.font().pointSizeF() - 1)
+        f.setWeight(QFont.DemiBold)
+        p.setFont(f)
+        p.setPen(QPen(QColor(c["border"]), 1))
+        p.drawLine(QPointF(card.left() + 8, self.height() - 1), QPointF(card.right() - 8, self.height() - 1))
+        for k, x, w in cols:
+            r = self._rect(card, x, w)
+            if k == "check":
+                cb = QRectF(r.x(), self.height() / 2 - 9, 18, 18)
+                if self.check_state:
+                    _rounded(p, cb, 5, QColor(c["accent"]))
+                    p.setPen(QPen(QColor("#ffffff"), 2, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+                    ctr = cb.center()
+                    if self.check_state == 2:
+                        p.drawPolyline([ctr + QPointF(-4.5, 0.5), ctr + QPointF(-1.2, 3.8), ctr + QPointF(4.5, -3.2)])
+                    else:
+                        p.drawLine(ctr + QPointF(-4, 0), ctr + QPointF(4, 0))
+                else:
+                    _rounded(p, cb.adjusted(0.5, 0.5, -0.5, -0.5), 5, Qt.NoBrush,
+                             QPen(QColor(c["muted"] if self._hover == "check" else c["border"]), 1.4))
+                p.setFont(f)
+                continue
+            if k == "icon":
+                continue
+            label = tr(self.LABELS[k])
+            active = k == self.sort_key
+            if active:
+                label += "  ▲" if self.ascending else "  ▼"
+            p.setPen(QColor(c["text"] if active or self._hover == k else c["muted"]))
+            if k == "name":
+                al = Qt.AlignAbsolute | Qt.AlignVCenter | (Qt.AlignRight if rtl else Qt.AlignLeft)
+            else:
+                al = Qt.AlignAbsolute | Qt.AlignVCenter | (Qt.AlignLeft if rtl else Qt.AlignRight)
+                r = r.adjusted(8, 0, 0, 0) if rtl else r.adjusted(0, 0, -8, 0)
+            p.drawText(r, al, label)

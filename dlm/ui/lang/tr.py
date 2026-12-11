@@ -403,3 +403,25 @@ STRINGS = {
 from .tr_media import STRINGS as _MEDIA  # noqa: E402
 
 STRINGS.update(_MEDIA)
+
+# Download list header and multi-select bar
+STRINGS.update({
+    "Speed": "Hız",
+    "Time left": "Kalan süre",
+    "Move to folder…": "Klasöre taşı…",
+    "Move to folder": "Klasöre taşı",
+    "Copy links": "Bağlantıları kopyala",
+    "Remove": "Kaldır",
+    "Delete files": "Dosyaları sil",
+    "Moving {n} file(s) to {folder}": "{n} dosya {folder} klasörüne taşınıyor",
+    "{n} unfinished download(s) keep their folder": "{n} bitmemiş indirme kendi klasöründe kalıyor",
+    "Clear selection (Esc)": "Seçimi temizle (Esc)",
+    "Invert selection": "Seçimi tersine çevir",
+    "Select finished": "Bitenleri seç",
+    "Select failed": "Başarısızları seç",
+    "Copied {n} link(s)": "{n} bağlantı kopyalandı",
+    "Show larger cards": "Daha büyük kartlar göster",
+    "Show compact rows": "Sıkı satırlar göster",
+    "{n} selected": "{n} seçili",
+    "Threat": "Tehdit",
+})

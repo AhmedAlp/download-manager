@@ -403,3 +403,25 @@ STRINGS = {
 from .ar_media import STRINGS as _MEDIA  # noqa: E402
 
 STRINGS.update(_MEDIA)
+
+# Download list header and multi-select bar
+STRINGS.update({
+    "Speed": "السرعة",
+    "Time left": "الوقت المتبقي",
+    "Move to folder…": "نقل إلى مجلد…",
+    "Move to folder": "نقل إلى مجلد",
+    "Copy links": "نسخ الروابط",
+    "Remove": "إزالة",
+    "Delete files": "حذف الملفات",
+    "Moving {n} file(s) to {folder}": "جارٍ نقل {n} ملف إلى {folder}",
+    "{n} unfinished download(s) keep their folder": "{n} تنزيل غير مكتمل يبقى في مجلده",
+    "Clear selection (Esc)": "إلغاء التحديد (Esc)",
+    "Invert selection": "عكس التحديد",
+    "Select finished": "تحديد المكتملة",
+    "Select failed": "تحديد الفاشلة",
+    "Copied {n} link(s)": "تم نسخ {n} رابط",
+    "Show larger cards": "عرض بطاقات أكبر",
+    "Show compact rows": "عرض صفوف مضغوطة",
+    "{n} selected": "{n} محدد",
+    "Threat": "تهديد",
+})

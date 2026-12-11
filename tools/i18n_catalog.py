@@ -86,3 +86,8 @@ if __name__ == "__main__":
     for k in catalog():
         if k not in have:
             print(repr(k))
+
+# Download list header and multi-select bar (labels passed to tr() through variables)
+EXTRA += ["Name", "Size", "Speed", "Time left", "Status", "Added", "Move to queue", "Move to folder…",
+          "Start these first", "Download again", "Copy links", "Show in folder", "More", "Remove", "Delete files",
+          "Resume", "Pause"]

@@ -19,9 +19,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFram
 from ..core.manager import DownloadManager, Item
 from . import format as fmt
 from .dialogs import (AddDialog, BatchDialog, PropertiesDialog, SettingsDialog, extract_urls, set_autostart)
-from .model import (COL_ADDED, COL_NAME, COL_PROGRESS, COL_SIZE, COL_STATUS, CATEGORY_ICON, DownloadModel,
+from .model import (COL_ADDED, COL_ETA, COL_NAME, COL_PROGRESS, COL_SIZE, COL_SPEED, COL_STATUS, CATEGORY_ICON, DownloadModel,
                     FilterProxy, ItemRole, SegmentMap, STATUS_TEXT, display_name)
-from .widgets import CardDelegate, SpeedGraph, StatCard
+from .widgets import CardDelegate, ListHeader, SpeedGraph, StatCard
 from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
 from .i18n import queue_name, tr, tr_dynamic
@@ -32,6 +32,10 @@ from . import player as _player  # noqa: F401 - registers the player/library/fol
 def _alive_obj(w) -> bool:
     import shiboken6
     return w is not None and shiboken6.isValid(w)
+
+
+HEADER_COLS = {"name": COL_NAME, "size": COL_SIZE, "speed": COL_SPEED, "eta": COL_ETA, "status": COL_STATUS,
+               "added": COL_ADDED}
 
 
 def _alive(w) -> bool:
@@ -270,7 +274,26 @@ class MainWindow(QMainWindow):
             self.sort_box.addItem(tr(label), (col, order))
         self.sort_box.currentIndexChanged.connect(self._apply_sort)
         lh.addWidget(self.sort_box)
-        cv.addLayout(lh)
+        self.density_btn = QToolButton(objectName="MiniBtn")
+        self.density_btn.setCursor(Qt.PointingHandCursor)
+        self.density_btn.clicked.connect(lambda: self.set_compact(not self.s.list_compact))
+        lh.addWidget(self.density_btn)
+        self.head_normal = QWidget()
+        self.head_normal.setLayout(lh)
+        lh.setContentsMargins(0, 0, 0, 0)
+        self.bulk = self._build_bulk_bar()
+        self.bulk.hide()
+        # Never widen the window: labels fold into icons when there is no room
+        self.bulk.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.head_normal.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.bulk.installEventFilter(self)
+        head = QWidget()
+        head.setFixedHeight(42)
+        hh = QHBoxLayout(head)
+        hh.setContentsMargins(0, 0, 0, 0)
+        hh.addWidget(self.head_normal)
+        hh.addWidget(self.bulk)
+        cv.addWidget(head)
 
         # Download list (cards)
         self.model = DownloadModel(self.m, self.s.theme)
@@ -296,7 +319,15 @@ class MainWindow(QMainWindow):
         self.drop_line.setFixedHeight(3)
         self.drop_line.hide()
         self.proxy.sort(COL_ADDED, Qt.DescendingOrder)
-        self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_details())
+        self.table.selectionModel().selectionChanged.connect(lambda *_: self._selection_changed())
+        self.list_header = ListHeader(self.table, self.s.theme)
+        self.list_header.sort_requested.connect(self._header_sort)
+        self.list_header.select_all.connect(lambda on: self.table.selectAll() if on else self.table.clearSelection())
+        self.proxy.rowsInserted.connect(lambda *_: self._sync_check_state())
+        self.proxy.rowsRemoved.connect(lambda *_: self._sync_check_state())
+        self.proxy.modelReset.connect(lambda *_: self._sync_check_state())
+        esc = QAction(self, shortcut=QKeySequence("Escape"), triggered=self.table.clearSelection)
+        self.addAction(esc)
 
         # Empty state
         self.empty = QWidget()
@@ -358,7 +389,13 @@ class MainWindow(QMainWindow):
         hl = QVBoxLayout(holder)
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(10)
-        hl.addWidget(self.table, 1)
+        self.list_panel = QWidget(objectName="ListPanel")
+        lp = QVBoxLayout(self.list_panel)
+        lp.setContentsMargins(4, 2, 2, 4)
+        lp.setSpacing(0)
+        lp.addWidget(self.list_header)
+        lp.addWidget(self.table, 1)
+        hl.addWidget(self.list_panel, 1)
         hl.addWidget(self.empty, 1)
         hl.addWidget(self.details, 0)
         cv.addWidget(holder, 1)
@@ -435,6 +472,11 @@ class MainWindow(QMainWindow):
         self.model.set_theme(t)
         self.model.refresh_all()
         self.delegate.set_theme(t)
+        self.list_header.set_theme(t)
+        self._apply_density()
+        for b in self.bulk.findChildren(QToolButton):
+            if b.property("ico"):
+                b.setIcon(icon(b.property("ico"), c["err"] if b.property("danger") else c["text"], 16))
         self.segmap.set_theme(t)
         self.d_graph.set_theme(t)
         self.card_speed.graph.set_theme(t)
@@ -451,7 +493,7 @@ class MainWindow(QMainWindow):
     def _refresh(self):
         self.model.sync()
         has = self.model.rowCount() > 0
-        self.table.setVisible(has)
+        self.list_panel.setVisible(has)
         self.empty.setVisible(not has)
         items = list(self.m.items.values())
         active = [i for i in items if i.status == "downloading"]
@@ -524,6 +566,199 @@ class MainWindow(QMainWindow):
         self.proxy.by_order = col == "order"
         self.proxy.sort(-1)
         self.proxy.sort(COL_ADDED if col == "order" else col, order)
+        key = {v: k for k, v in HEADER_COLS.items()}.get(col, "")
+        self.list_header.set_sort(key, order == Qt.AscendingOrder)
+
+    def _header_sort(self, key: str):
+        col = HEADER_COLS[key]
+        if key == self.list_header.sort_key:
+            asc = not self.list_header.ascending
+        else:
+            asc = key in ("name", "status", "eta")
+        order = Qt.AscendingOrder if asc else Qt.DescendingOrder
+        self.proxy.by_order = False
+        self.proxy.sort(-1)
+        self.proxy.sort(col, order)
+        self.list_header.set_sort(key, asc)
+        i = next((n for n in range(self.sort_box.count()) if tuple(self.sort_box.itemData(n)) == (col, order)), -1)
+        self.sort_box.blockSignals(True)
+        self.sort_box.setCurrentIndex(i if i >= 0 else self.sort_box.currentIndex())
+        self.sort_box.blockSignals(False)
+
+    # ------------------------------------------------------ density + selection
+    def set_compact(self, on: bool):
+        self.s.list_compact = on
+        self.s.save()
+        self._apply_density()
+
+    def _apply_density(self):
+        on = self.s.list_compact
+        c = PALETTES[self.s.theme]
+        self.delegate.compact = on
+        self.list_header.setVisible(on)
+        self.density_btn.setIcon(icon("cards" if on else "list", c["muted"], 18))
+        self.density_btn.setToolTip(tr("Show larger cards") if on else tr("Show compact rows"))
+        self.table.doItemsLayout()
+        self.table.viewport().update()
+        self.list_header.update()
+
+    def _sync_check_state(self):
+        n = len(self.table.selectionModel().selectedRows()) if self.table.selectionModel() else 0
+        total = self.proxy.rowCount()
+        self.list_header.set_check_state(0 if n == 0 else 2 if n >= total else 1)
+
+    def _selection_changed(self):
+        self._sync_check_state()
+        sel = self.selected()
+        multi = len(sel) >= 2
+        self.bulk.setVisible(multi)
+        self.head_normal.setVisible(not multi)
+        if multi:
+            self.bulk_count.setText(tr("{n} selected", n=len(sel)))
+            self.bulk_btns["resume"].setEnabled(any(i.status in ("paused", "failed") for i in sel))
+            self.bulk_btns["pause"].setEnabled(any(i.status in ("downloading", "queued") for i in sel))
+            self.bulk_btns["first"].setEnabled(any(i.status != "completed" for i in sel))
+            self.bulk_btns["folder"].setEnabled(any(i.dest for i in sel))
+        self._update_details()
+
+    def _build_bulk_bar(self) -> QWidget:
+        bar = QWidget(objectName="BulkBar")
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(6, 3, 6, 3)
+        h.setSpacing(2)
+        clear = QToolButton(objectName="BulkBtn")
+        clear.setProperty("ico", "x")
+        clear.setToolTip(tr("Clear selection (Esc)"))
+        clear.clicked.connect(lambda: self.table.clearSelection())
+        h.addWidget(clear)
+        self.bulk_count = QLabel("", objectName="BulkCount")
+        h.addWidget(self.bulk_count)
+        h.addSpacing(8)
+        self.bulk_btns = {}
+
+        def btn(key, ico, label, fn, text=True, danger=False, menu=None):
+            b = QToolButton(objectName="BulkBtn")
+            b.setProperty("ico", ico)
+            b.setProperty("danger", danger)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setText(tr(label))
+            b.setProperty("label", text)
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon if text else Qt.ToolButtonIconOnly)
+            b.setToolTip(tr(label))
+            if menu is not None:
+                b.setMenu(menu)
+                b.setPopupMode(QToolButton.InstantPopup)
+            else:
+                b.clicked.connect(fn)
+            self.bulk_btns[key] = b
+            h.addWidget(b)
+            return b
+
+        btn("resume", "play", "Resume", self.resume_selected)
+        btn("pause", "pause", "Pause", self.pause_selected)
+        qmenu = QMenu(self)
+        qmenu.aboutToShow.connect(lambda: self._fill_queue_menu(qmenu))
+        btn("queue", "list", "Move to queue", None, menu=qmenu)
+        btn("move", "folder", "Move to folder…", self.move_selected_files)
+        btn("first", "download", "Start these first", self._start_first, text=False)
+        btn("again", "refresh", "Download again", lambda: [self.m.redownload(i.id) for i in self.selected()],
+            text=False)
+        btn("copy", "link", "Copy links", self._copy_links, text=False)
+        btn("folder", "eye", "Show in folder", self.open_folder_selected, text=False)
+        more = QMenu(self)
+        more.aboutToShow.connect(lambda: self._fill_more_menu(more))
+        btn("more", "dots", "More", None, text=False, menu=more)
+        h.addStretch()
+        btn("remove", "trash", "Remove", lambda: self.delete_selected(False))
+        btn("delete", "trash", "Delete files", lambda: self.delete_selected(True), danger=True)
+        return bar
+
+    def _fit_bulk(self):
+        """Show button labels while they fit; otherwise fold them into icons (tooltips keep the names)."""
+        labelled = [b for b in self.bulk_btns.values() if b.property("label")]
+        lay = self.bulk.layout()
+
+        def fits():
+            lay.invalidate()
+            return lay.minimumSize().width() <= self.bulk.width()
+        for b in labelled:
+            b.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        # fold the middle buttons first, the remove/delete ones last
+        for b in sorted(labelled, key=lambda b: b.property("ico") == "trash"):
+            if fits():
+                return
+            b.setToolButtonStyle(Qt.ToolButtonIconOnly)
+
+    def _fill_queue_menu(self, qm: QMenu):
+        qm.clear()
+        sel = self.selected()
+        for q in self.m.queues():
+            a = qm.addAction(queue_name(q), lambda qid=q.id: self.m.move_to_queue([i.id for i in self.selected()], qid))
+            a.setCheckable(True)
+            a.setChecked(bool(sel) and all((i.queue or "main") == q.id for i in sel))
+        qm.addSeparator()
+        qm.addAction(tr("New queue…"), lambda: self.edit_queue(None, [i.id for i in self.selected()]))
+
+    def _fill_more_menu(self, m: QMenu):
+        m.clear()
+        c = PALETTES[self.s.theme]
+        sel = self.selected()
+        lm = m.addMenu(icon("gauge", c["text"], 16), tr("Speed limit"))
+        for label, bps in (("Unlimited", 0), ("200 KB/s", 200 * 1024), ("500 KB/s", 500 * 1024),
+                           ("1 MB/s", 1024**2), ("3 MB/s", 3 * 1024**2)):
+            lm.addAction(tr(label), lambda b=bps: [self.m.set_item_speed_limit(i.id, b) for i in self.selected()])
+        done = [i for i in sel if i.status == "completed" and i.dest]
+        if any(i.category == "Video" for i in done):
+            m.addAction(icon("wand", c["text"], 16), tr("Fix video seeking"),
+                        lambda: [self.m.fix_video_file(i.id) for i in done if i.category == "Video"])
+        if done and sys.platform == "win32":
+            m.addAction(icon("alert", c["text"], 16), tr("Scan for viruses"),
+                        lambda: [self.m.scan_file(i.id) for i in done])
+        m.addSeparator()
+        m.addAction(tr("Select all"), self.table.selectAll)
+        m.addAction(tr("Invert selection"), self._invert_selection)
+        m.addAction(tr("Select finished"), lambda: self._select_where(lambda i: i.status == "completed"))
+        m.addAction(tr("Select failed"), lambda: self._select_where(lambda i: i.status == "failed"))
+
+    def _select_where(self, pred):
+        from PySide6.QtCore import QItemSelection, QItemSelectionModel
+        selm = self.table.selectionModel()
+        s = QItemSelection()
+        for r in range(self.proxy.rowCount()):
+            idx = self.proxy.index(r, 0)
+            it = self.model.item(self.proxy.mapToSource(idx).row())
+            if it and pred(it):
+                s.select(idx, idx)
+        selm.select(s, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+
+    def _invert_selection(self):
+        ids = {i.id for i in self.selected()}
+        self._select_where(lambda i: i.id not in ids)
+
+    def _start_first(self):
+        ids = [i.id for i in self.selected()]
+        self.m.move_before(ids, next((o.id for o in self.m.ordered() if o.id not in set(ids)), None))
+
+    def _copy_links(self):
+        sel = self.selected()
+        QGuiApplication.clipboard().setText("\n".join(i.url for i in sel))
+        self.statusBar().showMessage(tr("Copied {n} link(s)", n=len(sel)), 3000)
+
+    def move_selected_files(self):
+        from PySide6.QtWidgets import QFileDialog
+        sel = self.selected()
+        if not sel:
+            return
+        start = next((str(Path(i.dest).parent) for i in sel if i.dest), self.s.download_dir)
+        folder = QFileDialog.getExistingDirectory(self, tr("Move to folder"), start)
+        if not folder:
+            return
+        busy = [i for i in sel if i.status != "completed" and i.downloaded > 0]
+        self.m.move_files([i.id for i in sel], folder)
+        msg = tr("Moving {n} file(s) to {folder}", n=len(sel) - len(busy), folder=folder)
+        if busy:
+            msg += "  ·  " + tr("{n} unfinished download(s) keep their folder", n=len(busy))
+        self.statusBar().showMessage(msg, 6000)
 
     def _card_action(self, name: str, it):
         if name == "pause":
@@ -546,7 +781,10 @@ class MainWindow(QMainWindow):
                 self._context_menu(rect.topRight() - QPoint(260, -10))
 
     def eventFilter(self, obj, ev):
-        if obj is self.table.viewport():
+        if obj is getattr(self, "bulk", None) and ev.type() in (QEvent.Resize, QEvent.Show):
+            QTimer.singleShot(0, self._fit_bulk)
+            return False
+        if "table" in self.__dict__ and obj is self.table.viewport():
             if self._drag_event(ev):
                 return True
             if ev.type() == QEvent.MouseMove:
