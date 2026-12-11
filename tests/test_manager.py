@@ -19,7 +19,7 @@ def test_queue_pause_resume_and_persist(server, tmp_path, monkeypatch):
     s = Settings(download_dir=str(tmp_path / "dl"), max_active=1)
     m = DownloadManager(s, db_path=tmp_path / "db.json")
     m.start()
-    server.delay = 0.05
+    server.delay = 0.2
     a = m.add(server.url)
     b = m.add(server.url)
     assert wait_for(lambda: a.status == "downloading" and a.downloaded > 0)
