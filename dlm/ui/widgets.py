@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QLabel, QStyle, QStyledItemDelegate, QVBoxLayout, 
 
 from ..core.manager import Item
 from . import format as fmt
+from .i18n import tr, tr_dynamic
 from .model import CATEGORY_ICON, ItemRole, STATUS_TEXT, display_name
 from .theme import PALETTES, icon
 
@@ -60,6 +61,18 @@ class CardDelegate(QStyledItemDelegate):
     def _card(rect: QRect) -> QRectF:
         return QRectF(rect).adjusted(2, 3, -4, -3)
 
+    @staticmethod
+    def _rtl() -> bool:
+        from PySide6.QtGui import QGuiApplication
+        return QGuiApplication.layoutDirection() == Qt.RightToLeft
+
+    @classmethod
+    def _m(cls, card: QRectF, r: QRectF) -> QRectF:
+        """Mirror a rectangle inside the card for right-to-left languages (Arabic)."""
+        if not cls._rtl():
+            return r
+        return QRectF(card.left() + card.right() - r.right(), r.y(), r.width(), r.height())
+
     def _buttons(self, rect: QRect, it: Item) -> list[tuple[str, str, QRectF]]:
         card = self._card(rect)
         names = []
@@ -74,7 +87,7 @@ class CardDelegate(QStyledItemDelegate):
         x = card.right() - 14
         for name, tip in reversed(names):
             r = QRectF(x - 32, card.center().y() - 16, 32, 32)
-            out.insert(0, (name, tip, r))
+            out.insert(0, (name, tr(tip), self._m(card, r)))
             x -= 38
         return out
 
@@ -98,13 +111,17 @@ class CardDelegate(QStyledItemDelegate):
         tc = QColor(TILE_COLORS.get(cat, TILE_COLORS["Other"]))
         tile_bg = QColor(tc)
         tile_bg.setAlpha(46)
+        tile = self._m(card, tile)
         _rounded(p, tile, 11, tile_bg)
         p.drawPixmap(int(tile.center().x() - 11), int(tile.center().y() - 11),
                      self._icon(CATEGORY_ICON.get(cat, "file"), tc.name(), 22))
 
         buttons = self._buttons(opt.rect, it) if (hovered or selected) else []
-        right_edge = (buttons[0][2].left() - 12) if buttons else card.right() - 16
-        text_x = tile.right() + 14
+        rtl = self._rtl()
+        left = Qt.AlignAbsolute | (Qt.AlignRight if rtl else Qt.AlignLeft)
+        # Lay out left-to-right, then mirror with _m() for Arabic.
+        right_edge = (self._m(card, buttons[0][2]).left() - 12) if buttons else card.right() - 16
+        text_x = card.x() + 14 + 44 + 14
 
         # Name
         f = QFont(opt.font)
@@ -114,7 +131,7 @@ class CardDelegate(QStyledItemDelegate):
         p.setPen(QColor(c["text"]))
         status_w = 0 if buttons else 120
         name_rect = QRectF(text_x, card.y() + 12, right_edge - text_x - status_w, 20)
-        p.drawText(name_rect, Qt.AlignLeft | Qt.AlignVCenter,
+        p.drawText(self._m(card, name_rect), left | Qt.AlignVCenter,
                    QFontMetrics(f).elidedText(display_name(it), Qt.ElideMiddle, int(name_rect.width())))
 
         # Status pill (top right, hidden while buttons show)
@@ -125,9 +142,9 @@ class CardDelegate(QStyledItemDelegate):
             sf.setPointSizeF(opt.font.pointSizeF() - 1)
             sf.setWeight(QFont.DemiBold)
             p.setFont(sf)
-            label = STATUS_TEXT.get(it.status, it.status)
+            label = tr(STATUS_TEXT.get(it.status, it.status))
             tw = QFontMetrics(sf).horizontalAdvance(label) + 18
-            pill = QRectF(card.right() - 16 - tw, card.y() + 12, tw, 20)
+            pill = self._m(card, QRectF(card.right() - 16 - tw, card.y() + 12, tw, 20))
             pb = QColor(st_color)
             pb.setAlpha(38)
             _rounded(p, pill, 10, pb)
@@ -136,12 +153,13 @@ class CardDelegate(QStyledItemDelegate):
 
         # Progress bar
         bar = QRectF(text_x, card.y() + 38, right_edge - text_x, 6)
-        _rounded(p, bar, 3, QColor(c["track"]))
+        _rounded(p, self._m(card, bar), 3, QColor(c["track"]))
         pct = 100.0 if it.status == "completed" else it.percent
         if pct > 0:
-            fill = QRectF(bar.x(), bar.y(), max(6.0, bar.width() * pct / 100), bar.height())
+            fill = self._m(card, QRectF(bar.x(), bar.y(), max(6.0, bar.width() * pct / 100), bar.height()))
             if it.status == "downloading":
-                g = QLinearGradient(fill.topLeft(), fill.topRight())
+                g = QLinearGradient(fill.topRight(), fill.topLeft()) if rtl else \
+                    QLinearGradient(fill.topLeft(), fill.topRight())
                 g.setColorAt(0, QColor("#4f8cff"))
                 g.setColorAt(1, QColor("#7c4dff"))
                 _rounded(p, fill, 3, QBrush(g))
@@ -153,7 +171,7 @@ class CardDelegate(QStyledItemDelegate):
         mf.setPointSizeF(opt.font.pointSizeF() - 1)
         p.setFont(mf)
         p.setPen(QColor(c["muted"]))
-        p.drawText(QRectF(text_x, card.y() + 48, right_edge - text_x, 18), Qt.AlignLeft | Qt.AlignVCenter,
+        p.drawText(self._m(card, QRectF(text_x, card.y() + 48, right_edge - text_x, 18)), left | Qt.AlignVCenter,
                    QFontMetrics(mf).elidedText(self.detail_line(it), Qt.ElideRight, int(right_edge - text_x)))
 
         # Inline buttons
@@ -169,22 +187,27 @@ class CardDelegate(QStyledItemDelegate):
     @staticmethod
     def detail_line(it: Item) -> str:
         if it.status == "downloading":
-            parts = [f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}" if it.size > 0 else fmt.size(it.downloaded),
+            of = tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
+            conns = tr("{n} peers", n=it.active_conns) if it.kind == "torrent" else \
+                tr("{n} connections", n=it.active_conns)
+            parts = [of if it.size > 0 else fmt.size(it.downloaded),
                      f"{it.percent:.0f}%" if it.size > 0 else "",
-                     fmt.speed(it.speed), f"{fmt.duration(it.eta)} left" if it.eta else "",
-                     f"{it.active_conns} connections" if it.active_conns > 1 else ""]
+                     fmt.speed(it.speed), tr("{time} left", time=fmt.duration(it.eta)) if it.eta else "",
+                     conns if it.active_conns > 1 else "",
+                     tr_dynamic(it.note) if it.kind == "torrent" and it.active_conns <= 1 else ""]
         elif it.status == "completed":
-            parts = [fmt.size(it.size), fmt.when(it.completed_at), it.note if it.note.startswith("Video fixed") else ""]
+            parts = [fmt.size(it.size), fmt.when(it.completed_at),
+                     tr_dynamic(it.note) if it.note.startswith(("Video fixed", "Converted from")) else ""]
         elif it.status == "failed" and it.link_expired:
-            parts = [f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}" if it.size > 0 else "",
-                     "Link expired: press ▶ to continue with a new link"]
+            parts = [tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
+                     if it.size > 0 else "", tr("Link expired: press ▶ to continue with a new link")]
         elif it.status == "failed":
-            parts = [it.error[:140] or "Failed"]
+            parts = [tr_dynamic(it.error)[:140] or tr("Failed")]
         elif it.status == "paused":
-            parts = [f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}" if it.size > 0 else "Not started yet",
-                     "Paused"]
+            parts = [tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
+                     if it.size > 0 else tr("Not started yet"), tr("Paused")]
         else:
-            parts = [STATUS_TEXT.get(it.status, it.status), it.note]
+            parts = [tr(STATUS_TEXT.get(it.status, it.status)), tr_dynamic(it.note)]
         return "   ·   ".join(x for x in parts if x)
 
     def editorEvent(self, event, model, opt, index):
@@ -277,7 +300,7 @@ class SpeedGraph(QWidget):
             f = p.font()
             f.setPointSizeF(7.5)
             p.setFont(f)
-            p.drawText(QRectF(r.left() + 2, r.top(), 160, 14), Qt.AlignLeft, f"peak {fmt.speed(peak)}")
+            p.drawText(QRectF(r.left() + 2, r.top(), 160, 14), Qt.AlignLeft, tr("peak {speed}", speed=fmt.speed(peak)))
 
 
 class StatCard(QWidget):

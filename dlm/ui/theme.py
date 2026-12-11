@@ -22,6 +22,16 @@ PALETTES = {
 
 
 def stylesheet(theme: str) -> str:
+    from .i18n import is_rtl
+    qss = _stylesheet(theme)
+    if is_rtl():  # Arabic letters must join: no letter spacing; sidebar sits on the right
+        import re
+        qss = qss.replace("letter-spacing: 1px;", "")
+        qss = re.sub(r"(QWidget#Sidebar \{[^}]*?)border-right", r"\1border-left", qss)
+    return qss
+
+
+def _stylesheet(theme: str) -> str:
     c = PALETTES.get(theme, PALETTES["dark"])
     return f"""
     * {{ font-family: "Segoe UI Variable", "Segoe UI", "Inter", sans-serif; font-size: 10pt; color: {c['text']}; }}

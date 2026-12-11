@@ -20,10 +20,11 @@ from ..core.manager import DownloadManager, Item
 from . import format as fmt
 from .dialogs import (AddDialog, BatchDialog, PropertiesDialog, SettingsDialog, extract_urls, set_autostart)
 from .model import (COL_ADDED, COL_NAME, COL_PROGRESS, COL_SIZE, COL_STATUS, CATEGORY_ICON, DownloadModel,
-                    FilterProxy, ItemRole, SegmentMap, display_name)
+                    FilterProxy, ItemRole, SegmentMap, STATUS_TEXT, display_name)
 from .widgets import CardDelegate, SpeedGraph, StatCard
 from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
+from .i18n import queue_name, tr, tr_dynamic
 
 
 class EngineEvents(QObject):
@@ -38,7 +39,7 @@ class MainWindow(QMainWindow):
         self.m = manager
         self.s = manager.settings
         self._quitting = False
-        self.setWindowTitle("Barq Download Manager")
+        self.setWindowTitle(tr("Barq Download Manager"))
         self.setWindowIcon(app_icon())
         self.resize(1180, 720)
         self.setAcceptDrops(True)
@@ -82,34 +83,34 @@ class MainWindow(QMainWindow):
         logo = QLabel()
         logo.setPixmap(app_icon().pixmap(30, 30))
         brand.addWidget(logo)
-        title = QLabel("Barq", objectName="AppTitle")
+        title = QLabel(tr("Barq"), objectName="AppTitle")
         brand.addWidget(title)
         brand.addStretch()
         self.add_btn = QPushButton(objectName="AddRound")
         self.add_btn.setFixedSize(36, 36)
         self.add_btn.setIconSize(QSize(20, 20))
-        self.add_btn.setToolTip("New download (Ctrl+N)")
+        self.add_btn.setToolTip(tr("New download (Ctrl+N)"))
         self.add_btn.setCursor(Qt.PointingHandCursor)
         self.add_btn.clicked.connect(lambda: self.add_download())
         brand.addWidget(self.add_btn)
         sv.addLayout(brand)
-        sv.addWidget(QLabel("DOWNLOADS", objectName="SectionTitle"))
+        sv.addWidget(QLabel(tr("DOWNLOADS"), objectName="SectionTitle"))
         self.nav_status = QListWidget(objectName="Nav")
         self.nav_status.setFixedHeight(5 * 36)
         for label, key, ic in (("All downloads", None, "list"), ("Downloading", "active", "download"),
                                ("Completed", "completed", "check"), ("Unfinished", "unfinished", "pause"),
                                ("Failed", "failed", "alert")):
-            li = QListWidgetItem(label)
+            li = QListWidgetItem(tr(label))
             li.setData(Qt.UserRole, key)
             li.setData(Qt.UserRole + 1, ic)
             self.nav_status.addItem(li)
         sv.addWidget(self.nav_status)
         qh = QHBoxLayout()
         qh.setContentsMargins(0, 0, 0, 0)
-        qh.addWidget(QLabel("QUEUES", objectName="SectionTitle"))
+        qh.addWidget(QLabel(tr("QUEUES"), objectName="SectionTitle"))
         qh.addStretch()
         self.add_queue_btn = QToolButton(objectName="MiniBtn")
-        self.add_queue_btn.setToolTip("New queue")
+        self.add_queue_btn.setToolTip(tr("New queue"))
         self.add_queue_btn.setCursor(Qt.PointingHandCursor)
         self.add_queue_btn.setAutoRaise(True)
         self.add_queue_btn.clicked.connect(lambda: self.edit_queue(None))
@@ -122,10 +123,10 @@ class MainWindow(QMainWindow):
             lambda li: li.data(Qt.UserRole) and self.edit_queue(li.data(Qt.UserRole)))
         sv.addWidget(self.nav_queue)
         self._fill_queues()
-        sv.addWidget(QLabel("CATEGORIES", objectName="SectionTitle"))
+        sv.addWidget(QLabel(tr("CATEGORIES"), objectName="SectionTitle"))
         self.nav_cat = QListWidget(objectName="Nav")
         for cat in ("All", "Video", "Music", "Documents", "Compressed", "Programs", "Images", "Other"):
-            li = QListWidgetItem("All types" if cat == "All" else cat)
+            li = QListWidgetItem(tr("All types") if cat == "All" else tr(cat))
             li.setData(Qt.UserRole, cat)
             li.setData(Qt.UserRole + 1, CATEGORY_ICON.get(cat, "list"))
             self.nav_cat.addItem(li)
@@ -160,27 +161,27 @@ class MainWindow(QMainWindow):
             self.actions[key] = a
             tb.addAction(a)
             return a
-        act("resume", "Resume", "play", self.resume_selected, "Ctrl+R")
-        act("pause", "Pause", "pause", self.pause_selected, "Ctrl+P")
-        act("delete", "Delete", "trash", self.delete_selected, "Delete")
+        act("resume", tr("Resume"), "play", self.resume_selected, "Ctrl+R")
+        act("pause", tr("Pause"), "pause", self.pause_selected, "Ctrl+P")
+        act("delete", tr("Delete"), "trash", self.delete_selected, "Delete")
         tb.addSeparator()
-        act("resume_all", "Start all", "play-all", self.m.resume_all)
-        act("pause_all", "Stop all", "stop", self.m.pause_all)
+        act("resume_all", tr("Start all"), "play-all", self.m.resume_all)
+        act("pause_all", tr("Stop all"), "stop", self.m.pause_all)
         tb.addSeparator()
-        act("batch", "Add many", "list", self.batch_add, "Ctrl+Shift+N")
-        act("open_folder", "Open folder", "folder", self.open_folder_selected)
-        act("history", "History", "clock", self.open_history, "Ctrl+H")
+        act("batch", tr("Add many"), "list", self.batch_add, "Ctrl+Shift+N")
+        act("open_folder", tr("Open folder"), "folder", self.open_folder_selected)
+        act("history", tr("History"), "clock", self.open_history, "Ctrl+H")
         for key in ("open_folder", "batch", "history"):
             tb.widgetForAction(self.actions[key]).setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.search = QLineEdit(objectName="Search")
-        self.search.setPlaceholderText("Search downloads")
+        self.search.setPlaceholderText(tr("Search downloads"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda t: self.proxy.set_filter(text=t, status="keep"))
         self.theme_btn = QToolButton()
-        self.theme_btn.setToolTip("Switch light / dark")
+        self.theme_btn.setToolTip(tr("Switch light / dark"))
         self.theme_btn.clicked.connect(self.toggle_theme)
         self.settings_btn = QToolButton()
-        self.settings_btn.setToolTip("Settings (Ctrl+,)")
+        self.settings_btn.setToolTip(tr("Settings (Ctrl+,)"))
         self.settings_btn.clicked.connect(self.open_settings)
         self.actions["add"] = QAction(self, shortcut=QKeySequence("Ctrl+N"), triggered=lambda: self.add_download())
         self.addAction(self.actions["add"])
@@ -206,10 +207,10 @@ class MainWindow(QMainWindow):
         self.banner_text = QLabel("")
         self.banner_text.setWordWrap(True)
         bl.addWidget(self.banner_text, 1)
-        self.banner_btn = QPushButton("Update now", objectName="Primary")
+        self.banner_btn = QPushButton(tr("Update now"), objectName="Primary")
         self.banner_btn.clicked.connect(self._install_update)
         bl.addWidget(self.banner_btn)
-        later = QPushButton("Later")
+        later = QPushButton(tr("Later"))
         later.clicked.connect(lambda: self.banner.setVisible(False))
         bl.addWidget(later)
         self.banner.setVisible(False)
@@ -219,10 +220,10 @@ class MainWindow(QMainWindow):
         # Dashboard: live stats
         stats = QHBoxLayout()
         stats.setSpacing(10)
-        self.card_speed = StatCard("Download speed", self.s.theme, graph=True)
-        self.card_active = StatCard("Active", self.s.theme)
-        self.card_today = StatCard("Downloaded today", self.s.theme)
-        self.card_disk = StatCard("Free space", self.s.theme)
+        self.card_speed = StatCard(tr("Download speed"), self.s.theme, graph=True)
+        self.card_active = StatCard(tr("Active"), self.s.theme)
+        self.card_today = StatCard(tr("Downloaded today"), self.s.theme)
+        self.card_disk = StatCard(tr("Free space"), self.s.theme)
         stats.addWidget(self.card_speed, 2)
         for cw in (self.card_active, self.card_today, self.card_disk):
             stats.addWidget(cw, 1)
@@ -230,10 +231,10 @@ class MainWindow(QMainWindow):
 
         # List header: title + sort
         lh = QHBoxLayout()
-        self.list_title = QLabel("All downloads", objectName="ListTitle")
+        self.list_title = QLabel(tr("All downloads"), objectName="ListTitle")
         lh.addWidget(self.list_title)
         lh.addStretch()
-        lh.addWidget(QLabel("Sort by", objectName="Muted"))
+        lh.addWidget(QLabel(tr("Sort by"), objectName="Muted"))
         self.sort_box = QComboBox()
         for label, col, order in (("Newest first", COL_ADDED, Qt.DescendingOrder),
                                   ("Queue order", "order", Qt.AscendingOrder),
@@ -242,7 +243,7 @@ class MainWindow(QMainWindow):
                                   ("Size", COL_SIZE, Qt.DescendingOrder),
                                   ("Progress", COL_PROGRESS, Qt.DescendingOrder),
                                   ("Status", COL_STATUS, Qt.AscendingOrder)):
-            self.sort_box.addItem(label, (col, order))
+            self.sort_box.addItem(tr(label), (col, order))
         self.sort_box.currentIndexChanged.connect(self._apply_sort)
         lh.addWidget(self.sort_box)
         cv.addLayout(lh)
@@ -280,14 +281,13 @@ class MainWindow(QMainWindow):
         self.empty_icon = QLabel()
         self.empty_icon.setAlignment(Qt.AlignCenter)
         ev.addWidget(self.empty_icon)
-        et = QLabel("No downloads yet", objectName="Big")
+        et = QLabel(tr("No downloads yet"), objectName="Big")
         et.setAlignment(Qt.AlignCenter)
         ev.addWidget(et)
-        es = QLabel("Click New download, press Ctrl+V to paste a link,\nor drag a link into this window. "
-                    "In your browser, use the ⚡ button on any video.", objectName="Muted")
+        es = QLabel(tr('Click New download, press Ctrl+V to paste a link,\nor drag a link into this window. In your browser, use the ⚡ button on any video.'), objectName="Muted")
         es.setAlignment(Qt.AlignCenter)
         ev.addWidget(es)
-        eb = QPushButton("  New download", objectName="Primary")
+        eb = QPushButton(tr("  New download"), objectName="Primary")
         eb.setIcon(icon("plus", "#ffffff", 18))
         eb.clicked.connect(lambda: self.add_download())
         ev.addWidget(eb, 0, Qt.AlignCenter)
@@ -305,11 +305,11 @@ class MainWindow(QMainWindow):
         self.d_stats = QLabel("", objectName="Muted")
         top.addWidget(self.d_stats)
         dv.addLayout(top)
-        conn_lbl = QLabel("CONNECTIONS", objectName="StatCaption")
+        conn_lbl = QLabel(tr("CONNECTIONS"), objectName="StatCaption")
         dv.addWidget(conn_lbl)
         self.segmap = SegmentMap(self.s.theme)
         dv.addWidget(self.segmap)
-        self.d_graph_lbl = QLabel("SPEED · LAST MINUTE", objectName="StatCaption")
+        self.d_graph_lbl = QLabel(tr("SPEED · LAST MINUTE"), objectName="StatCaption")
         dv.addWidget(self.d_graph_lbl)
         self.d_graph = SpeedGraph(self.s.theme)
         self.d_graph.setFixedHeight(64)
@@ -345,7 +345,7 @@ class MainWindow(QMainWindow):
         for label, bps in (("Unlimited", 0), ("100 KB/s", 100 * 1024), ("500 KB/s", 500 * 1024),
                            ("1 MB/s", 1024**2), ("2 MB/s", 2 * 1024**2), ("5 MB/s", 5 * 1024**2),
                            ("10 MB/s", 10 * 1024**2)):
-            menu.addAction(label, lambda b=bps: self._set_global_limit(b))
+            menu.addAction(tr(label), lambda b=bps: self._set_global_limit(b))
         self.sb_limit.setMenu(menu)
         sb.addWidget(self.sb_active)
         sb.addPermanentWidget(self.sb_speed)
@@ -353,15 +353,15 @@ class MainWindow(QMainWindow):
 
     def _build_tray(self):
         self.tray = QSystemTrayIcon(app_icon(), self)
-        self.tray.setToolTip("Barq Download Manager")
+        self.tray.setToolTip(tr("Barq Download Manager"))
         m = QMenu()
-        m.addAction("Show Barq", self.show_normal)
-        m.addAction("New download…", lambda: self.add_download())
+        m.addAction(tr("Show Barq"), self.show_normal)
+        m.addAction(tr("New download…"), lambda: self.add_download())
         m.addSeparator()
-        m.addAction("Start all", self.m.resume_all)
-        m.addAction("Stop all", self.m.pause_all)
+        m.addAction(tr("Start all"), self.m.resume_all)
+        m.addAction(tr("Stop all"), self.m.pause_all)
         m.addSeparator()
-        m.addAction("Quit", self.quit)
+        m.addAction(tr("Quit"), self.quit)
         self.tray.setContextMenu(m)
         self.tray.activated.connect(lambda r: self.show_normal() if r in (
             QSystemTrayIcon.Trigger, QSystemTrayIcon.DoubleClick) else None)
@@ -411,9 +411,10 @@ class MainWindow(QMainWindow):
         active = [i for i in items if i.status == "downloading"]
         queued = sum(1 for i in items if i.status == "queued")
         total_speed = sum(i.speed for i in active)
-        self.sb_active.setText(f"{len(active)} downloading · {queued} queued · {len(items)} total")
+        self.sb_active.setText(tr("{active} downloading · {queued} queued · {total} total", active=len(active), queued=queued,
+                                    total=len(items)))
         self.sb_speed.setText(f"↓ {fmt.speed(total_speed) or '0 B/s'}")
-        self.tray.setToolTip(f"Barq: {len(active)} downloading, {fmt.speed(total_speed) or 'idle'}")
+        self.tray.setToolTip(tr("Barq: {n} downloading, {speed}", n=len(active), speed=fmt.speed(total_speed) or tr('idle')))
         self._update_dashboard(items, active, queued, total_speed)
         counts = {None: len(items), "active": len(active) + queued,
                   "completed": sum(1 for i in items if i.status == "completed"),
@@ -439,18 +440,20 @@ class MainWindow(QMainWindow):
     def _update_dashboard(self, items, active, queued, total_speed):
         self.card_speed.value.setText(fmt.speed(total_speed) or "0 B/s")
         self.card_speed.graph.push(total_speed)
-        self.card_active.set(str(len(active)), f"{queued} waiting in queue" if queued else "nothing waiting")
+        self.card_active.set(str(len(active)), tr("{n} waiting in queue", n=queued) if queued
+                             else tr("nothing waiting"))
         midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
         today = sum(i.size for i in items if i.status == "completed" and i.completed_at >= midnight and i.size > 0)
         today += sum(i.downloaded for i in items if i.status != "completed" and i.added_at >= midnight)
         n_done = sum(1 for i in items if i.status == "completed" and i.completed_at >= midnight)
-        self.card_today.set(fmt.size(today) if today else "0 B", f"{n_done} file{'s' if n_done != 1 else ''} finished")
+        self.card_today.set(fmt.size(today) if today else "0 B", tr("Files finished: {n}", n=n_done))
         try:
             folder = Path(self.s.download_dir)
             while not folder.exists() and folder.parent != folder:
                 folder = folder.parent
             du = shutil.disk_usage(folder)
-            self.card_disk.set(fmt.size(du.free), f"of {fmt.size(du.total)} on {folder.anchor or folder}")
+            self.card_disk.set(fmt.size(du.free), tr("of {total} on {drive}", total=fmt.size(du.total),
+                                                     drive=folder.anchor or folder))
         except OSError:
             self.card_disk.set("—", "")
         # per-download speed history for the details graph
@@ -521,7 +524,7 @@ class MainWindow(QMainWindow):
                 if self.sort_box.currentIndex() != i:
                     # Reordering only makes sense when the list shows the order downloads start in.
                     self.sort_box.setCurrentIndex(i)
-                    self.statusBar().showMessage("Sorted by queue order: downloads start from the top", 5000)
+                    self.statusBar().showMessage(tr("Sorted by queue order: downloads start from the top"), 5000)
             row, y = self._drop_row(pos)
             self._drag["target"] = row
             self.drop_line.setGeometry(8, max(0, y - 1), self.table.viewport().width() - 16, 3)
@@ -571,20 +574,21 @@ class MainWindow(QMainWindow):
         cur_id = cur.data(Qt.UserRole) if cur else None
         self.nav_queue.blockSignals(True)
         self.nav_queue.clear()
-        li = QListWidgetItem("All queues")
+        li = QListWidgetItem(tr("All queues"))
         li.setData(Qt.UserRole, None)
         li.setData(Qt.UserRole + 1, "list")
         self.nav_queue.addItem(li)
         for q in self.m.queues():
-            li = QListWidgetItem(q.name)
+            li = QListWidgetItem(queue_name(q))
             li.setData(Qt.UserRole, q.id)
             li.setData(Qt.UserRole + 1, "clock" if q.schedule_enabled else "download")
-            tip = [f"From {q.start} to {q.stop}" if q.schedule_enabled else "Any time"]
+            tip = [tr("From {start} to {stop}", start=q.start, stop=q.stop) if q.schedule_enabled
+                   else tr("Any time")]
             if q.max_active:
-                tip.append(f"{q.max_active} at once")
+                tip.append(tr("{n} at once", n=q.max_active))
             if q.speed_limit:
-                tip.append(f"max {fmt.speed(q.speed_limit)}")
-            li.setToolTip(" · ".join(tip) + "\nRight-click for options")
+                tip.append(tr("max {speed}", speed=fmt.speed(q.speed_limit)))
+            li.setToolTip(" · ".join(tip) + "\n" + tr("Right-click for options"))
             self.nav_queue.addItem(li)
             if q.id == cur_id:
                 self.nav_queue.setCurrentItem(li)
@@ -615,20 +619,20 @@ class MainWindow(QMainWindow):
         c = PALETTES[self.s.theme]
         ids = [i.id for i in self.m.items.values() if (i.queue or "main") == qid]
         m = QMenu(self)
-        m.addAction(icon("play", c["text"], 16), "Start queue", lambda: self.m.resume_many(ids))
-        m.addAction(icon("pause", c["text"], 16), "Pause queue", lambda: [self.m.pause(i) for i in ids])
+        m.addAction(icon("play", c["text"], 16), tr("Start queue"), lambda: self.m.resume_many(ids))
+        m.addAction(icon("pause", c["text"], 16), tr("Pause queue"), lambda: [self.m.pause(i) for i in ids])
         m.addSeparator()
-        m.addAction(icon("settings", c["text"], 16), "Edit queue…", lambda: self.edit_queue(qid))
+        m.addAction(icon("settings", c["text"], 16), tr("Edit queue…"), lambda: self.edit_queue(qid))
         if qid != "main":
             def delete():
                 self.m.remove_queue(qid)
                 self._fill_queues()
-            m.addAction(icon("trash", c["err"], 16), "Delete queue (downloads go to Main queue)", delete)
+            m.addAction(icon("trash", c["err"], 16), tr("Delete queue (downloads go to Main queue)"), delete)
         m.exec(self.nav_queue.viewport().mapToGlobal(pos))
 
     def _update_limit_label(self):
         lim = self.s.global_speed_limit
-        self.sb_limit.setText(f" Limit: {fmt.speed(lim) if lim else 'Unlimited'}")
+        self.sb_limit.setText(" " + tr("Limit: {speed}", speed=fmt.speed(lim) if lim else tr('Unlimited')))
 
     def _set_global_limit(self, bps: int):
         self.m.set_global_speed_limit(bps)
@@ -655,14 +659,16 @@ class MainWindow(QMainWindow):
         self.details.setVisible(True)
         self.d_name.setText(display_name(it))
         if it.status == "downloading":
-            stats = (f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}  ·  {fmt.speed(it.speed)}  ·  "
-                     f"{it.active_conns} connections  ·  {fmt.duration(it.eta)} left")
+            stats = "  ·  ".join([tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size)),
+                                  fmt.speed(it.speed), tr("{n} connections", n=it.active_conns),
+                                  tr("{time} left", time=fmt.duration(it.eta))])
         elif it.status == "completed":
-            stats = f"{fmt.size(it.size)}  ·  finished {fmt.when(it.completed_at)}"
+            stats = f"{fmt.size(it.size)}  ·  " + tr("finished {when}", when=fmt.when(it.completed_at))
         elif it.downloaded <= 0 and it.size <= 0:
-            stats = "Not started yet" if it.status != "failed" else "Failed"
+            stats = tr("Not started yet") if it.status != "failed" else tr("Failed")
         else:
-            stats = f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}  ·  {it.status.capitalize()}"
+            stats = (tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
+                     + "  ·  " + tr(STATUS_TEXT.get(it.status, it.status)))
         self.d_stats.setText(stats)
         self.segmap.set_item(it)
         hist = self._item_speed.get(it.id)
@@ -672,9 +678,9 @@ class MainWindow(QMainWindow):
         self.d_graph_lbl.setVisible(show_graph)
         lines = [it.dest or it.url]
         if it.note:
-            lines.append(it.note)
+            lines.append(tr_dynamic(it.note))
         if it.error:
-            lines.append(f"Error: {it.error}")
+            lines.append(tr("Error: {error}", error=tr_dynamic(it.error)))
         self.d_info.setText("\n".join(lines))
 
     # ----------------------------------------------------------------- actions
@@ -712,10 +718,10 @@ class MainWindow(QMainWindow):
         if not sel:
             return
         if with_file is True:
-            msg = f"Delete {len(sel)} download(s) and their files from disk?"
+            msg = tr("Delete {n} download(s) and their files from disk?", n=len(sel))
         else:
-            msg = f"Remove {len(sel)} download(s) from the list? Files on disk are kept."
-        if QMessageBox.question(self, "Delete", msg) != QMessageBox.Yes:
+            msg = tr("Remove {n} download(s) from the list? Files on disk are kept.", n=len(sel))
+        if QMessageBox.question(self, tr("Delete"), msg) != QMessageBox.Yes:
             return
         for it in sel:
             self.m.remove(it.id, delete_file=with_file is True)
@@ -756,51 +762,51 @@ class MainWindow(QMainWindow):
         m = QMenu(self)
         c = PALETTES[self.s.theme]
         if it.status == "completed":
-            m.addAction(icon("play", c["text"], 16), "Open", lambda: self.open_file(it))
+            m.addAction(icon("play", c["text"], 16), tr("Open"), lambda: self.open_file(it))
         if self.m.can_preview(it):
-            m.addAction(icon("eye", c["text"], 16), "Preview while downloading", lambda: self.preview(it))
-        m.addAction(icon("folder", c["text"], 16), "Show in folder", lambda: self.reveal(it))
+            m.addAction(icon("eye", c["text"], 16), tr("Preview while downloading"), lambda: self.preview(it))
+        m.addAction(icon("folder", c["text"], 16), tr("Show in folder"), lambda: self.reveal(it))
         m.addSeparator()
         if any(i.status in ("paused", "failed") for i in sel):
-            m.addAction(icon("play", c["text"], 16), "Resume", self.resume_selected)
+            m.addAction(icon("play", c["text"], 16), tr("Resume"), self.resume_selected)
         if any(i.status in ("downloading", "queued") for i in sel):
-            m.addAction(icon("pause", c["text"], 16), "Pause", self.pause_selected)
+            m.addAction(icon("pause", c["text"], 16), tr("Pause"), self.pause_selected)
         if it.status == "failed" and it.kind == "direct":
-            m.addAction(icon("link", c["text"], 16), "Refresh link (continue with a new link)…",
+            m.addAction(icon("link", c["text"], 16), tr("Refresh link (continue with a new link)…"),
                         lambda: self.refresh_link(it))
-        m.addAction(icon("refresh", c["text"], 16), "Download again",
+        m.addAction(icon("refresh", c["text"], 16), tr("Download again"),
                     lambda: [self.m.redownload(i.id) for i in sel])
         if it.status == "completed" and it.category == "Video":
-            m.addAction(icon("wand", c["text"], 16), "Fix video seeking", lambda: self.m.fix_video_file(it.id))
+            m.addAction(icon("wand", c["text"], 16), tr("Fix video seeking"), lambda: self.m.fix_video_file(it.id))
         if it.status == "completed" and it.category in ("Video", "Music") and it.dest:
             from ..postprocess.convert import available_for
-            cm = m.addMenu(icon("refresh", c["text"], 16), "Convert to")
+            cm = m.addMenu(icon("refresh", c["text"], 16), tr("Convert to"))
             for p in available_for(it.dest):
                 a = cm.addAction(p.label, lambda k=p.key: self.m.convert_file(it.id, k))
-                a.setToolTip(p.description)
-        lm = m.addMenu(icon("gauge", c["text"], 16), "Speed limit")
+                a.setToolTip(tr(p.description))
+        lm = m.addMenu(icon("gauge", c["text"], 16), tr("Speed limit"))
         for label, bps in (("Unlimited", 0), ("200 KB/s", 200 * 1024), ("500 KB/s", 500 * 1024),
                            ("1 MB/s", 1024**2), ("3 MB/s", 3 * 1024**2)):
-            lm.addAction(label, lambda b=bps: [self.m.set_item_speed_limit(i.id, b) for i in sel])
-        qm = m.addMenu(icon("list", c["text"], 16), "Move to queue")
+            lm.addAction(tr(label), lambda b=bps: [self.m.set_item_speed_limit(i.id, b) for i in sel])
+        qm = m.addMenu(icon("list", c["text"], 16), tr("Move to queue"))
         for q in self.m.queues():
-            a = qm.addAction(q.name, lambda qid=q.id: self.m.move_to_queue([i.id for i in sel], qid))
+            a = qm.addAction(queue_name(q), lambda qid=q.id: self.m.move_to_queue([i.id for i in sel], qid))
             a.setCheckable(True)
             a.setChecked(all((i.queue or "main") == q.id for i in sel))
         qm.addSeparator()
-        qm.addAction("New queue…", lambda: self.edit_queue(None, [i.id for i in sel]))
+        qm.addAction(tr("New queue…"), lambda: self.edit_queue(None, [i.id for i in sel]))
         if any(i.status != "completed" for i in sel):
-            m.addAction(icon("download", c["text"], 16), "Start these first",
+            m.addAction(icon("download", c["text"], 16), tr("Start these first"),
                         lambda: self.m.move_before([i.id for i in sel],
                                                    next((o.id for o in self.m.ordered()
                                                          if o.id not in {i.id for i in sel}), None)))
-        m.addAction(icon("link", c["text"], 16), "Copy link",
+        m.addAction(icon("link", c["text"], 16), tr("Copy link"),
                     lambda: QGuiApplication.clipboard().setText("\n".join(i.url for i in sel)))
         m.addSeparator()
-        m.addAction(icon("trash", c["text"], 16), "Remove from list", lambda: self.delete_selected(False))
-        m.addAction(icon("trash", c["err"], 16), "Delete file too", lambda: self.delete_selected(True))
+        m.addAction(icon("trash", c["text"], 16), tr("Remove from list"), lambda: self.delete_selected(False))
+        m.addAction(icon("trash", c["err"], 16), tr("Delete file too"), lambda: self.delete_selected(True))
         m.addSeparator()
-        m.addAction("Properties", lambda: PropertiesDialog(it, self).exec())
+        m.addAction(tr("Properties"), lambda: PropertiesDialog(it, self).exec())
         m.exec(self.table.viewport().mapToGlobal(pos))
 
     def preview(self, it):
@@ -835,7 +841,7 @@ class MainWindow(QMainWindow):
         self.proxy.set_filter(category=cat.data(Qt.UserRole) if cat else "All",
                               status=st.data(Qt.UserRole) if st else None,
                               queue=qi.data(Qt.UserRole) if qi else None)
-        title = st.text().split("  ")[0] if st else "All downloads"
+        title = st.text().split("  ")[0] if st else tr("All downloads")
         if cat and cat.data(Qt.UserRole) != "All":
             title += f"  ·  {cat.text()}"
         if qi and qi.data(Qt.UserRole):
@@ -863,10 +869,10 @@ class MainWindow(QMainWindow):
             if isinstance(r, Exception) or r is None:
                 return
             if r.updated:
-                self.tray.showMessage("Barq", "YouTube support was updated. It's used from the next start.",
+                self.tray.showMessage(tr("Barq"), tr("YouTube support was updated. It's used from the next start."),
                                       QSystemTrayIcon.Information, 5000)
             if manual:
-                self._update_msg.append(r.message)
+                self._update_msg.append(tr_dynamic(r.message))
 
         async def app():
             import asyncio
@@ -877,15 +883,15 @@ class MainWindow(QMainWindow):
         def app_done(r):
             if isinstance(r, Exception):
                 if manual:
-                    self._update_msg.append(f"Couldn't check for Barq updates: {r}")
+                    self._update_msg.append(tr("Couldn't check for Barq updates: {error}", error=r))
                 return
             if r.available:
                 self._pending_update = r
-                self.banner_text.setText(f"<b>A new version of Barq is ready</b> ({r.version}). "
-                                         "Updating takes about a minute and keeps your downloads.")
+                self.banner_text.setText(tr("<b>A new version of Barq is ready</b> ({version}). Updating takes "
+                                            "about a minute and keeps your downloads.", version=r.version))
                 self.banner.setVisible(True)
             elif manual:
-                self._update_msg.append(r.error or "Barq is up to date.")
+                self._update_msg.append(r.error or tr("Barq is up to date."))
 
         self._update_msg = []
         self._upd_bridges = [run_bg(yt, yt_done), run_bg(app, app_done)]
@@ -897,7 +903,7 @@ class MainWindow(QMainWindow):
         if not upd:
             return
         self.banner_btn.setEnabled(False)
-        self.banner_text.setText("Downloading the update…")
+        self.banner_text.setText(tr("Downloading the update…"))
 
         async def go():
             import asyncio
@@ -905,19 +911,19 @@ class MainWindow(QMainWindow):
 
         def done(r):
             if isinstance(r, Exception):
-                self.banner_text.setText(f"Update failed: {r}")
+                self.banner_text.setText(tr("Update failed: {error}", error=r))
                 self.banner_btn.setEnabled(True)
                 return
-            self.banner_text.setText("Installing… Barq will restart by itself.")
+            self.banner_text.setText(tr("Installing… Barq will restart by itself."))
             QTimer.singleShot(1500, self.quit)
         self._upd_bridges.append(run_bg(go, done))
 
     # ------------------------------------------------------------ engine events
     def _on_event(self, kind: str, it: Item):
         if kind == "completed" and self.s.notify_on_complete and self.tray.isVisible():
-            self.tray.showMessage("Download complete", it.filename, QSystemTrayIcon.Information, 4000)
+            self.tray.showMessage(tr("Download complete"), it.filename, QSystemTrayIcon.Information, 4000)
         elif kind == "failed" and self.tray.isVisible():
-            self.tray.showMessage("Download failed", f"{it.filename or it.url}\n{it.error[:120]}",
+            self.tray.showMessage(tr("Download failed"), f"{it.filename or it.url}\n{tr_dynamic(it.error)[:120]}",
                                   QSystemTrayIcon.Warning, 6000)
 
     def _on_browser_add(self, data: dict):
@@ -952,7 +958,7 @@ class MainWindow(QMainWindow):
             ".avi", ".mov", ".webm", ".m4a", ".flac", ".tar", ".gz", ".dmg", ".docx", ".xlsx", ".pptx"}
         if downloadable and not self.isActiveWindow():
             self._clip_url = url
-            self.tray.showMessage("Link copied", f"Click to download:\n{url[:100]}",
+            self.tray.showMessage(tr("Link copied"), tr("Click to download:") + "\n" + url[:100],
                                   QSystemTrayIcon.Information, 5000)
             try:
                 self.tray.messageClicked.disconnect()
@@ -986,8 +992,7 @@ class MainWindow(QMainWindow):
             self.hide()
             if not getattr(self, "_told_tray", False):
                 self._told_tray = True
-                self.tray.showMessage("Barq is still running", "Downloads continue in the background. "
-                                      "Right-click the tray icon to quit.", QSystemTrayIcon.Information, 4000)
+                self.tray.showMessage(tr("Barq is still running"), tr("Downloads continue in the background. Right-click the tray icon to quit."), QSystemTrayIcon.Information, 4000)
             return
         self.quit()
         e.accept()

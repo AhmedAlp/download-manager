@@ -14,6 +14,8 @@ from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDia
 from ..core.manager import DownloadManager, Item
 from ..core.settings import Settings
 from . import format as fmt
+from .i18n import queue_name, tr
+from .model import STATUS_TEXT
 
 URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 
@@ -55,10 +57,10 @@ async def _wait(fut):
 def folder_row(parent: QWidget, edit: QLineEdit) -> QHBoxLayout:
     row = QHBoxLayout()
     row.addWidget(edit, 1)
-    b = QPushButton("Browse…")
+    b = QPushButton(tr("Browse…"))
 
     def pick():
-        d = QFileDialog.getExistingDirectory(parent, "Choose folder", edit.text() or str(Path.home()))
+        d = QFileDialog.getExistingDirectory(parent, tr("Choose folder"), edit.text() or str(Path.home()))
         if d:
             edit.setText(d)
     b.clicked.connect(pick)
@@ -80,7 +82,7 @@ class AddDialog(QDialog):
         self._info = None
         self._bridges = []
         s = manager.settings
-        self.setWindowTitle("Barq: new download")
+        self.setWindowTitle(tr("Barq: new download"))
         self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
         from .theme import PALETTES, app_icon
         self.setWindowIcon(app_icon())
@@ -103,7 +105,7 @@ class AddDialog(QDialog):
         ch.addWidget(self.thumb)
         tv = QVBoxLayout()
         tv.setSpacing(4)
-        self.title = QLabel("Looking up…", objectName="Big")
+        self.title = QLabel(tr("Looking up…"), objectName="Big")
         self.title.setWordWrap(True)
         self.title.setMaximumHeight(52)
         self.sub = QLabel("", objectName="Muted")
@@ -125,7 +127,7 @@ class AddDialog(QDialog):
         self.dup_text = QLabel("")
         self.dup_text.setWordWrap(True)
         dl.addWidget(self.dup_text, 1)
-        self.dup_open = QPushButton("Open existing file")
+        self.dup_open = QPushButton(tr("Open existing file"))
         self.dup_open.clicked.connect(self._open_dup)
         dl.addWidget(self.dup_open)
         self.dup.setVisible(False)
@@ -140,7 +142,7 @@ class AddDialog(QDialog):
         self.relink_text = QLabel("")
         self.relink_text.setWordWrap(True)
         rl.addWidget(self.relink_text, 1)
-        self.relink_btn = QPushButton("Continue that download", objectName="Primary")
+        self.relink_btn = QPushButton(tr("Continue that download"), objectName="Primary")
         self.relink_btn.clicked.connect(self._do_relink)
         rl.addWidget(self.relink_btn)
         self.relink.setVisible(False)
@@ -152,7 +154,7 @@ class AddDialog(QDialog):
         qv = QVBoxLayout(self.quality_box)
         qv.setContentsMargins(0, 0, 0, 0)
         qv.setSpacing(6)
-        ql = QLabel("QUALITY", objectName="SectionTitle")
+        ql = QLabel(tr("QUALITY"), objectName="SectionTitle")
         ql.setContentsMargins(0, 0, 0, 0)
         qv.addWidget(ql)
         self.chips_row = QGridLayout()
@@ -160,7 +162,7 @@ class AddDialog(QDialog):
         qv.addLayout(self.chips_row)
         self.chip_group = QButtonGroup(self)
         self.chip_group.setExclusive(True)
-        self.playlist = QCheckBox("Download the whole playlist")
+        self.playlist = QCheckBox(tr("Download the whole playlist"))
         self.playlist.setVisible(False)
         qv.addWidget(self.playlist)
         # Extras (video sites): subtitles, chapters, cover image
@@ -168,17 +170,17 @@ class AddDialog(QDialog):
         xl = QHBoxLayout(self.extras)
         xl.setContentsMargins(0, 2, 0, 0)
         xl.setSpacing(12)
-        xl.addWidget(QLabel("Subtitles"))
+        xl.addWidget(QLabel(tr("Subtitles")))
         self.subs = QComboBox()
         self.subs.setMinimumWidth(200)
         self.subs.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.subs.setMinimumContentsLength(16)
         xl.addWidget(self.subs)
-        self.chapters = QCheckBox("Chapters")
-        self.chapters.setToolTip("Keep the video's chapters so your player can jump between parts")
+        self.chapters = QCheckBox(tr("Chapters"))
+        self.chapters.setToolTip(tr("Keep the video's chapters so your player can jump between parts"))
         self.chapters.setChecked(s.embed_chapters)
-        self.cover = QCheckBox("Cover image")
-        self.cover.setToolTip("Use the video thumbnail as the file's cover picture")
+        self.cover = QCheckBox(tr("Cover image"))
+        self.cover.setToolTip(tr("Use the video thumbnail as the file's cover picture"))
         self.cover.setChecked(s.embed_cover)
         xl.addWidget(self.chapters)
         xl.addWidget(self.cover)
@@ -193,26 +195,26 @@ class AddDialog(QDialog):
         form.setHorizontalSpacing(12)
         form.setVerticalSpacing(10)
         self.url = QLineEdit(url)
-        self.url.setPlaceholderText("Paste a link: file, video page, YouTube, playlist…")
-        form.addRow("Link", self.url)
+        self.url.setPlaceholderText(tr("Paste a link: file, video page, YouTube, playlist…"))
+        form.addRow(tr("Link"), self.url)
         self.name = QLineEdit(filename)
-        self.name.setPlaceholderText("Automatic")
-        form.addRow("Save as", self.name)
+        self.name.setPlaceholderText(tr("Automatic"))
+        form.addRow(tr("Save as"), self.name)
         self.folder = QLineEdit("")
-        self.folder.setPlaceholderText(f"Automatic: {s.download_dir}\\<type>")
-        form.addRow("Folder", folder_row(self, self.folder))
+        self.folder.setPlaceholderText(tr("Automatic: {download_dir}\\<type>", download_dir=s.download_dir))
+        form.addRow(tr("Folder"), folder_row(self, self.folder))
         self.after = QComboBox()
-        self.after.addItem("Keep as is", "")
+        self.after.addItem(tr("Keep as is"), "")
         from ..postprocess.convert import PRESETS
         for p in PRESETS.values():
-            self.after.addItem(f"Convert to {p.label}  ·  {p.description}", p.key)
+            self.after.addItem(tr("Convert to {label}  ·  {description}", label=p.label, description=tr(p.description)), p.key)
         self.after.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.after.setMinimumContentsLength(20)
-        form.addRow("After download", self.after)
+        form.addRow(tr("After download"), self.after)
         lay.addLayout(form)
 
         # More options (collapsed)
-        self.more_btn = QPushButton("More options ▾", objectName="Link")
+        self.more_btn = QPushButton(tr("More options ▾"), objectName="Link")
         self.more_btn.setFlat(True)
         self.more_btn.setCursor(Qt.PointingHandCursor)
         self.more_btn.clicked.connect(self._toggle_more)
@@ -225,29 +227,29 @@ class AddDialog(QDialog):
         self.conns.setRange(1, 32)
         self.conns.setValue(s.connections)
         self.limit = QLineEdit()
-        self.limit.setPlaceholderText("Unlimited (e.g. 500K, 2M)")
+        self.limit.setPlaceholderText(tr("Unlimited (e.g. 500K, 2M)"))
         crow = QHBoxLayout()
         crow.addWidget(self.conns)
-        crow.addWidget(QLabel("Speed limit"))
+        crow.addWidget(QLabel(tr("Speed limit")))
         crow.addWidget(self.limit, 1)
-        mf.addRow("Connections", crow)
+        mf.addRow(tr("Connections"), crow)
         self.checksum = QLineEdit()
-        self.checksum.setPlaceholderText("Optional, e.g. sha256:3a7bd3e2…")
-        mf.addRow("Checksum", self.checksum)
+        self.checksum.setPlaceholderText(tr("Optional, e.g. sha256:3a7bd3e2…"))
+        mf.addRow(tr("Checksum"), self.checksum)
         self.queue = QComboBox()
         for q in manager.queues():
-            self.queue.addItem(q.name, q.id)
-        mf.addRow("Queue", self.queue)
+            self.queue.addItem(queue_name(q), q.id)
+        mf.addRow(tr("Queue"), self.queue)
         self.more.setVisible(False)
         lay.addWidget(self.more)
 
         btns = QHBoxLayout()
         btns.addStretch()
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(tr("Cancel"))
         cancel.clicked.connect(self.reject)
-        later = QPushButton("Download later")
+        later = QPushButton(tr("Download later"))
         later.clicked.connect(lambda: self._accept(False))
-        self.start_btn = QPushButton("  Download now", objectName="Primary")
+        self.start_btn = QPushButton(tr("  Download now"), objectName="Primary")
         from .theme import icon
         self.start_btn.setIcon(icon("download", "#ffffff", 18))
         self.start_btn.setMinimumHeight(36)
@@ -266,7 +268,7 @@ class AddDialog(QDialog):
     def _toggle_more(self):
         v = not self.more.isVisible()
         self.more.setVisible(v)
-        self.more_btn.setText("Fewer options ▴" if v else "More options ▾")
+        self.more_btn.setText(tr("Fewer options ▴") if v else tr("More options ▾"))
         self.adjustSize()
 
     def _set_icon_thumb(self, name: str):
@@ -308,7 +310,7 @@ class AddDialog(QDialog):
             label = f"{'4K' if h == 2160 else f'{h}p'}" + (f"\n{fmt.size(size)}" if size else "")
             self._add_chip(label, h, h == default)
         a = sizes.get(0)
-        self._add_chip("Audio only (MP3)" + (f"\n{fmt.size(a)}" if a else ""), -1, not shown)
+        self._add_chip(tr("Audio only (MP3)") + (f"\n{fmt.size(a)}" if a else ""), -1, not shown)
         if self.subs.count() == 0:
             self._show_subtitles(None)
         self.quality_box.setVisible(True)
@@ -318,23 +320,23 @@ class AddDialog(QDialog):
         self.subs.clear()
         default = [x.strip() for x in self.m.settings.subtitle_langs.split(",") if x.strip()]
         if subs is None:
-            self.subs.addItem("From settings" if default else "None", None)
+            self.subs.addItem(tr("From settings") if default else tr("None"), None)
             return
-        self.subs.addItem("None", "")
+        self.subs.addItem(tr("None"), "")
         for code, name in sorted(subs.items(), key=lambda kv: kv[1].lower()):
             self.subs.addItem(name, code)
         for code, name in sorted(auto.items(), key=lambda kv: (not kv[0].endswith("-orig"), kv[1].lower())):
             if code not in subs:
-                self.subs.addItem(f"{name} (auto)", code)
+                self.subs.addItem(tr("{name} (auto)", name=name), code)
         if len(subs) + len(auto) > 1:
-            self.subs.addItem("All listed above", ",".join([*subs, *[c for c in auto if c not in subs]]))
+            self.subs.addItem(tr("All listed above"), ",".join([*subs, *[c for c in auto if c not in subs]]))
         for i in range(1, self.subs.count()):
             code = self.subs.itemData(i) or ""
             if "," not in code and code.split("-")[0] in default:
                 self.subs.setCurrentIndex(i)
                 break
         if self.subs.count() == 1:
-            self.subs.setItemText(0, "None available")
+            self.subs.setItemText(0, tr("None available"))
 
     def _load_thumbnail(self, url: str):
         import httpx
@@ -382,15 +384,15 @@ class AddDialog(QDialog):
             self._lookup_torrent(url)
             return
         if not url.lower().startswith(("http://", "https://")):
-            self.title.setText("Paste a link to download")
+            self.title.setText(tr("Paste a link to download"))
             self.sub.setText("")
             self._set_status("")
             self._set_icon_thumb("link")
             return
-        self.title.setText(self.name.text() or "Looking up…")
+        self.title.setText(self.name.text() or tr("Looking up…"))
         self.sub.setText(url)
         self._check_duplicate(url)
-        self._set_status("Checking the link…")
+        self._set_status(tr("Checking the link…"))
         if self._is_site:
             self._lookup_site(url)
         else:
@@ -402,12 +404,12 @@ class AddDialog(QDialog):
         self._set_icon_thumb("magnet")
         self._check_duplicate(url)
         if url.lower().startswith("magnet:"):
-            self.title.setText(self.name.text() or magnet_name(url) or "Magnet link")
-            self.sub.setText("Torrent  ·  the file list comes from other people sharing it")
-            self._set_status("Ready", "ok")
+            self.title.setText(self.name.text() or magnet_name(url) or tr("Magnet link"))
+            self.sub.setText(tr("Torrent  ·  the file list comes from other people sharing it"))
+            self._set_status(tr("Ready"), "ok")
             return
         self.title.setText(Path(url.split("?")[0]).name)
-        self.sub.setText("Torrent file")
+        self.sub.setText(tr("Torrent file"))
 
         async def read():
             import libtorrent as lt
@@ -426,12 +428,12 @@ class AddDialog(QDialog):
             if url != self.url.text().strip():
                 return
             if isinstance(res, Exception):
-                self._set_status(f"Couldn't read the torrent: {str(res)[:140]}", "err")
+                self._set_status(tr("Couldn't read the torrent: {error}", error=str(res)[:140]), "err")
                 return
             name, size, n = res
             self.title.setText(name)
-            self.sub.setText(f"Torrent  ·  {fmt.size(size)}  ·  {n} file{'s' if n != 1 else ''}")
-            self._set_status("Ready", "ok")
+            self.sub.setText(tr("Torrent  ·  {size}  ·  files: {n}", size=fmt.size(size), n=n))
+            self._set_status(tr("Ready"), "ok")
         self._bridges.append(run_bg(read, show))
 
     def _lookup_site(self, url: str):
@@ -442,27 +444,27 @@ class AddDialog(QDialog):
             if url != self.url.text().strip():
                 return
             if isinstance(res, Exception):
-                self.title.setText(self.name.text() or "Video")
-                self._set_status(f"Couldn't read the video details: {str(res)[:140]}", "warn")
+                self.title.setText(self.name.text() or tr("Video"))
+                self._set_status(tr("Couldn't read the video details: {error}", error=str(res)[:140]), "warn")
                 self._show_qualities([], {})
                 return
             self._info = res
             if res.is_playlist:
                 self.title.setText(res.title)
-                self.sub.setText(f"Playlist · {res.entries} videos")
+                self.sub.setText(tr("Playlist · {entries} videos", entries=res.entries))
                 self.playlist.setVisible(True)
                 self.playlist.setChecked(True)
                 self._show_qualities([], {})
-                self._set_status("Ready", "ok")
+                self._set_status(tr("Ready"), "ok")
                 return
             self.title.setText(res.title)
             bits = [b for b in (res.site, fmt.duration(res.duration)) if b]
             self.sub.setText("  ·  ".join(bits))
             self._show_qualities(res.heights, res.sizes)
             self._show_subtitles(res.subtitles, res.auto_subtitles)
-            self.chapters.setText(f"Chapters ({res.chapters})" if res.chapters else "Chapters")
+            self.chapters.setText(tr("Chapters ({chapters})", chapters=res.chapters) if res.chapters else tr("Chapters"))
             self.chapters.setEnabled(bool(res.chapters))
-            self._set_status("Ready: pick a quality and press Download now", "ok")
+            self._set_status(tr("Ready: pick a quality and press Download now"), "ok")
             if res.thumbnail:
                 self._load_thumbnail(res.thumbnail)
         self._bridges.append(run_bg(lambda: fetch_info(url), show))
@@ -477,7 +479,7 @@ class AddDialog(QDialog):
                 return
             if isinstance(res, Exception):
                 self.title.setText(self.name.text() or url.rsplit("/", 1)[-1][:80] or url)
-                self._set_status(f"Couldn't reach the server: {str(res)[:140]}", "err")
+                self._set_status(tr("Couldn't reach the server: {error}", error=str(res)[:140]), "err")
                 self._set_icon_thumb("alert")
                 return
             if res.content_type.split(";")[0].strip().lower() in ("text/html", "application/xhtml+xml") \
@@ -493,12 +495,12 @@ class AddDialog(QDialog):
             self.title.setText(name)
             if not self.name.text():
                 self.name.setPlaceholderText(res.filename)
-            self.sub.setText(f"{fmt.size(res.size)}  ·  {category_for(name)}  ·  {res.url.split('/')[2]}")
+            self.sub.setText(f"{fmt.size(res.size)}  ·  {tr(category_for(name))}  ·  {res.url.split('/')[2]}")
             self._set_icon_thumb(CATEGORY_ICON.get(category_for(name), "file"))
             if res.resumable:
-                self._set_status("Ready · can pause and resume", "ok")
+                self._set_status(tr("Ready · can pause and resume"), "ok")
             else:
-                self._set_status("Ready · this server doesn't allow pause and resume", "warn")
+                self._set_status(tr("Ready · this server doesn't allow pause and resume"), "warn")
         headers = {"Referer": self.referer} if self.referer else {}
         if self.cookies:
             headers["Cookie"] = self.cookies
@@ -509,9 +511,9 @@ class AddDialog(QDialog):
         self._relink_item = it
         self.relink.setVisible(bool(it))
         if it:
-            have = fmt.size(it.downloaded) if it.downloaded > 0 else "part"
-            self.relink_text.setText(f"<b>This is the download whose link expired</b> ({have} already saved). "
-                                     "Continue it with this new link instead of starting over?")
+            self.relink_text.setText(tr("<b>This is the download whose link expired</b> ({size} already saved). "
+                                        "Continue it with this new link instead of starting over?",
+                                        size=fmt.size(it.downloaded)))
             self.adjustSize()
 
     def _do_relink(self):
@@ -519,7 +521,7 @@ class AddDialog(QDialog):
         if not it:
             return
         self.relink_btn.setEnabled(False)
-        self._set_status("Checking that it's the same file…")
+        self._set_status(tr("Checking that it's the same file…"))
         fut = self.m.refresh_link(it.id, self.url.text().strip(), self.referer, self.cookies)
 
         def done(reason):
@@ -527,7 +529,7 @@ class AddDialog(QDialog):
             if isinstance(reason, Exception):
                 reason = str(reason)
             if reason:
-                self._set_status(f"Can't continue that download: {reason}", "warn")
+                self._set_status(tr("Can't continue that download: {reason}", reason=reason), "warn")
                 self.relink.setVisible(False)
             else:
                 self.accept()
@@ -538,19 +540,20 @@ class AddDialog(QDialog):
         self._dup = d
         if not d:
             self.dup.setVisible(False)
-            self.start_btn.setText("  Download now")
+            self.start_btn.setText(tr("  Download now"))
             return
         exists = bool(d.get("dest")) and Path(d["dest"]).exists()
         when = fmt.when(d.get("when") or 0)
         if d["status"] == "completed":
-            msg = f"<b>You already downloaded this</b> ({when})."
-            msg += " The file is still on your PC." if exists else " The file was moved or deleted."
+            msg = tr("<b>You already downloaded this</b> ({when}).", when=when) + " "
+            msg += tr("The file is still on your PC.") if exists else tr("The file was moved or deleted.")
         else:
-            msg = f"<b>This link is already in your list</b> ({d['status']}, added {when})."
+            msg = tr("<b>This link is already in your list</b> ({status}, added {when}).",
+                     status=tr(STATUS_TEXT.get(d["status"], d["status"])), when=when)
         self.dup_text.setText(msg)
         self.dup_open.setVisible(exists)
         self.dup.setVisible(True)
-        self.start_btn.setText("  Download again")
+        self.start_btn.setText(tr("  Download again"))
 
     def _open_dup(self):
         from PySide6.QtCore import QUrl
@@ -564,7 +567,7 @@ class AddDialog(QDialog):
         url = self.url.text().strip()
         from ..sites.torrent import is_torrent
         if not (url.lower().startswith(("http://", "https://", "ftp://")) or is_torrent(url)):
-            self._set_status("Please enter a valid link starting with http:// or https://", "err")
+            self._set_status(tr("Please enter a valid link starting with http:// or https://"), "err")
             return
         opts = dict(filename=self.name.text().strip(), dest_dir=self.folder.text().strip(),
                     connections=self.conns.value(), speed_limit=fmt.parse_speed(self.limit.text()),
@@ -589,22 +592,22 @@ class HistoryDialog(QDialog):
         from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
         self._QTableWidgetItem = QTableWidgetItem
         self.m = manager
-        self.setWindowTitle("Download history")
+        self.setWindowTitle(tr("Download history"))
         self.resize(860, 520)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 20, 20, 20)
         top = QHBoxLayout()
-        t = QLabel("Download history", objectName="Big")
+        t = QLabel(tr("Download history"), objectName="Big")
         top.addWidget(t)
         top.addStretch()
         self.search = QLineEdit(objectName="Search")
-        self.search.setPlaceholderText("Search history")
+        self.search.setPlaceholderText(tr("Search history"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(self._fill)
         top.addWidget(self.search)
         lay.addLayout(top)
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["File", "Size", "Finished", "Status"])
+        self.table.setHorizontalHeaderLabels([tr("File"), tr("Size"), tr("Finished"), tr("Status")])
         self.table.verticalHeader().hide()
         self.table.setShowGrid(False)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -618,13 +621,13 @@ class HistoryDialog(QDialog):
         self.table.doubleClicked.connect(lambda *_: self._open())
         lay.addWidget(self.table, 1)
         row = QHBoxLayout()
-        clear = QPushButton("Clear history")
+        clear = QPushButton(tr("Clear history"))
         clear.clicked.connect(self._clear)
         row.addWidget(clear)
         row.addStretch()
         for text, fn in (("Show in folder", self._reveal), ("Download again", self._again),
                          ("Open", self._open)):
-            b = QPushButton(text, objectName="Primary" if text == "Open" else "")
+            b = QPushButton(tr(text), objectName="Primary" if text == "Open" else "")
             b.clicked.connect(fn)
             row.addWidget(b)
         lay.addLayout(row)
@@ -635,7 +638,7 @@ class HistoryDialog(QDialog):
         self.table.setRowCount(len(self.rows))
         for r, e in enumerate(self.rows):
             vals = [e.filename or e.url, fmt.size(e.size), fmt.when(e.completed_at),
-                    "On disk" if e.exists else "Missing"]
+                    tr("On disk") if e.exists else tr("Missing")]
             for c, v in enumerate(vals):
                 it = self._QTableWidgetItem(v)
                 it.setToolTip(e.dest or e.url)
@@ -672,7 +675,7 @@ class HistoryDialog(QDialog):
 
     def _clear(self):
         from PySide6.QtWidgets import QMessageBox
-        if QMessageBox.question(self, "Clear history", "Forget all past downloads? Files stay on disk.") \
+        if QMessageBox.question(self, tr("Clear history"), tr("Forget all past downloads? Files stay on disk.")) \
                 == QMessageBox.Yes:
             self.m.history.clear()
             self._fill()
@@ -684,15 +687,14 @@ class BatchDialog(QDialog):
     def __init__(self, manager: DownloadManager, text: str = "", parent=None):
         super().__init__(parent)
         self.m = manager
-        self.setWindowTitle("Add many links")
+        self.setWindowTitle(tr("Add many links"))
         self.resize(620, 420)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 20, 20, 20)
-        t = QLabel("Add many links")
+        t = QLabel(tr("Add many links"))
         t.setObjectName("Big")
         lay.addWidget(t)
-        hint = QLabel("Paste links or any text that contains links. Use [1-20] for numbered files, "
-                      "e.g. https://site.com/part[01-12].zip")
+        hint = QLabel(tr('Paste links or any text that contains links. Use [1-20] for numbered files, e.g. https://site.com/part[01-12].zip'))
         hint.setObjectName("Muted")
         hint.setWordWrap(True)
         lay.addWidget(hint)
@@ -703,12 +705,12 @@ class BatchDialog(QDialog):
         lay.addWidget(self.count)
         row = QHBoxLayout()
         self.folder = QLineEdit()
-        self.folder.setPlaceholderText("Automatic folder by category")
-        row.addWidget(QLabel("Folder"))
+        self.folder.setPlaceholderText(tr("Automatic folder by category"))
+        row.addWidget(QLabel(tr("Folder")))
         row.addLayout(folder_row(self, self.folder), 1)
         lay.addLayout(row)
         bb = QDialogButtonBox()
-        ok = bb.addButton("Add all", QDialogButtonBox.AcceptRole)
+        ok = bb.addButton(tr("Add all"), QDialogButtonBox.AcceptRole)
         ok.setObjectName("Primary")
         bb.addButton(QDialogButtonBox.Cancel)
         bb.accepted.connect(self._go)
@@ -731,7 +733,7 @@ class BatchDialog(QDialog):
         return out
 
     def _update(self):
-        self.count.setText(f"{len(self.urls())} links found")
+        self.count.setText(tr("{n} links found", n=len(self.urls())))
 
     def _go(self):
         for u in self.urls():
@@ -743,11 +745,11 @@ class SettingsDialog(QDialog):
     def __init__(self, settings: Settings, parent=None):
         super().__init__(parent)
         self.s = settings
-        self.setWindowTitle("Settings")
+        self.setWindowTitle(tr("Settings"))
         self.resize(600, 500)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 20, 20, 20)
-        t = QLabel("Settings")
+        t = QLabel(tr("Settings"))
         t.setObjectName("Big")
         lay.addWidget(t)
         tabs = QTabWidget()
@@ -759,28 +761,35 @@ class SettingsDialog(QDialog):
         f.setContentsMargins(16, 16, 16, 16)
         f.setVerticalSpacing(12)
         self.folder = QLineEdit(settings.download_dir)
-        f.addRow("Download folder", folder_row(self, self.folder))
-        self.sort = QCheckBox("Sort into folders by type (Video, Music, Documents…)")
+        f.addRow(tr("Download folder"), folder_row(self, self.folder))
+        self.sort = QCheckBox(tr("Sort into folders by type (Video, Music, Documents…)"))
         self.sort.setChecked(settings.sort_into_category_folders)
         f.addRow("", self.sort)
         self.theme = QComboBox()
-        self.theme.addItem("Dark", "dark")
-        self.theme.addItem("Light", "light")
+        self.theme.addItem(tr("Dark"), "dark")
+        self.theme.addItem(tr("Light"), "light")
         self.theme.setCurrentIndex(self.theme.findData(settings.theme))
-        f.addRow("Theme", self.theme)
-        self.clip = QCheckBox("Offer to download links I copy")
+        self.lang = QComboBox()
+        from .i18n import LANGUAGES
+        self.lang.addItem(tr("Same as Windows"), "auto")
+        for code, name in LANGUAGES.items():
+            self.lang.addItem(name, code)
+        self.lang.setCurrentIndex(max(0, self.lang.findData(settings.language)))
+        f.addRow(tr("Theme"), self.theme)
+        f.addRow(tr("Language"), self.lang)
+        self.clip = QCheckBox(tr("Offer to download links I copy"))
         self.clip.setChecked(settings.watch_clipboard)
         f.addRow("", self.clip)
-        self.notify = QCheckBox("Show a notification when a download finishes")
+        self.notify = QCheckBox(tr("Show a notification when a download finishes"))
         self.notify.setChecked(settings.notify_on_complete)
         f.addRow("", self.notify)
-        self.tray = QCheckBox("Closing the window keeps Barq running in the tray")
+        self.tray = QCheckBox(tr("Closing the window keeps Barq running in the tray"))
         self.tray.setChecked(settings.minimize_to_tray)
         f.addRow("", self.tray)
-        self.autostart = QCheckBox("Start Barq when Windows starts")
+        self.autostart = QCheckBox(tr("Start Barq when Windows starts"))
         self.autostart.setChecked(settings.start_with_windows)
         f.addRow("", self.autostart)
-        tabs.addTab(g, "General")
+        tabs.addTab(g, tr("General"))
 
         # Connection
         c = QWidget()
@@ -790,83 +799,83 @@ class SettingsDialog(QDialog):
         self.conns = QSpinBox()
         self.conns.setRange(1, 32)
         self.conns.setValue(settings.connections)
-        f.addRow("Connections per download", self.conns)
+        f.addRow(tr("Connections per download"), self.conns)
         self.active = QSpinBox()
         self.active.setRange(1, 20)
         self.active.setValue(settings.max_active)
-        f.addRow("Downloads at the same time", self.active)
+        f.addRow(tr("Downloads at the same time"), self.active)
         self.limit = QLineEdit("" if not settings.global_speed_limit else fmt.size(settings.global_speed_limit)
                                .replace(" ", "").replace("B", "").replace(".0", ""))
-        self.limit.setPlaceholderText("Unlimited (e.g. 500K, 2M)")
-        f.addRow("Overall speed limit (/s)", self.limit)
-        tabs.addTab(c, "Connection")
+        self.limit.setPlaceholderText(tr("Unlimited (e.g. 500K, 2M)"))
+        f.addRow(tr("Overall speed limit (/s)"), self.limit)
+        tabs.addTab(c, tr("Connection"))
 
         # Video
         v = QWidget()
         f = QFormLayout(v)
         f.setContentsMargins(16, 16, 16, 16)
         f.setVerticalSpacing(12)
-        self.fix = QCheckBox("Fix videos after download so skipping forward is instant")
+        self.fix = QCheckBox(tr("Fix videos after download so skipping forward is instant"))
         self.fix.setChecked(settings.fix_videos)
         f.addRow("", self.fix)
-        self.ts = QCheckBox("Convert .ts / .flv streams to .mp4 (no quality loss)")
+        self.ts = QCheckBox(tr("Convert .ts / .flv streams to .mp4 (no quality loss)"))
         self.ts.setChecked(settings.convert_ts_to_mp4)
         f.addRow("", self.ts)
         self.quality = QComboBox()
-        self.quality.addItem("Best available", 0)
+        self.quality.addItem(tr("Best available"), 0)
         for h in (2160, 1440, 1080, 720, 480, 360):
-            self.quality.addItem(f"{h}p", h)
+            self.quality.addItem(tr("{h}p", h=h), h)
         self.quality.setCurrentIndex(max(0, self.quality.findData(settings.video_quality)))
-        f.addRow("Default video quality", self.quality)
+        f.addRow(tr("Default video quality"), self.quality)
         self.sublangs = QLineEdit(settings.subtitle_langs)
-        self.sublangs.setPlaceholderText("None (e.g. en, ar, tr)")
-        f.addRow("Subtitle languages", self.sublangs)
-        self.emb_ch = QCheckBox("Keep chapters (jump between parts in your player)")
+        self.sublangs.setPlaceholderText(tr("None (e.g. en, ar, tr)"))
+        f.addRow(tr("Subtitle languages"), self.sublangs)
+        self.emb_ch = QCheckBox(tr("Keep chapters (jump between parts in your player)"))
         self.emb_ch.setChecked(settings.embed_chapters)
         f.addRow("", self.emb_ch)
-        self.emb_cov = QCheckBox("Use the thumbnail as the cover image")
+        self.emb_cov = QCheckBox(tr("Use the thumbnail as the cover image"))
         self.emb_cov.setChecked(settings.embed_cover)
         f.addRow("", self.emb_cov)
         self.cookies = QComboBox()
         for label, val in (("Don't use", ""), ("Chrome", "chrome"), ("Edge", "edge"), ("Brave", "brave"),
                            ("Firefox", "firefox")):
-            self.cookies.addItem(label, val)
+            self.cookies.addItem(tr(label), val)
         self.cookies.setCurrentIndex(max(0, self.cookies.findData(settings.cookies_from_browser)))
-        f.addRow("Use my login from", self.cookies)
-        note = QLabel("Lets you download private or age-restricted videos you can watch in that browser.")
+        f.addRow(tr("Use my login from"), self.cookies)
+        note = QLabel(tr("Lets you download private or age-restricted videos you can watch in that browser."))
         note.setObjectName("Muted")
         note.setWordWrap(True)
         f.addRow("", note)
-        tabs.addTab(v, "Video")
+        tabs.addTab(v, tr("Video"))
 
         # Scheduler
         sc = QWidget()
         f = QFormLayout(sc)
         f.setContentsMargins(16, 16, 16, 16)
         f.setVerticalSpacing(12)
-        self.sched = QCheckBox("Main queue: only download between these times")
+        self.sched = QCheckBox(tr("Main queue: only download between these times"))
         self.sched.setChecked(settings.schedule_enabled)
         f.addRow("", self.sched)
         self.start_t = QTimeEdit(QTime.fromString(settings.schedule_start, "HH:mm"))
         self.start_t.setDisplayFormat("HH:mm")
         self.stop_t = QTimeEdit(QTime.fromString(settings.schedule_stop, "HH:mm"))
         self.stop_t.setDisplayFormat("HH:mm")
-        f.addRow("Start at", self.start_t)
-        f.addRow("Stop at", self.stop_t)
+        f.addRow(tr("Start at"), self.start_t)
+        f.addRow(tr("Stop at"), self.stop_t)
         days = QGridLayout()
         self.days = []
         for i, d in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
-            cb = QCheckBox(d)
+            cb = QCheckBox(tr(d))
             cb.setChecked(i in settings.schedule_days)
             self.days.append(cb)
             days.addWidget(cb, 0, i)
-        f.addRow("Days", days)
+        f.addRow(tr("Days"), days)
         self.when_done = QComboBox()
         for label, val in (("Do nothing", "nothing"), ("Sleep", "sleep"), ("Shut down", "shutdown")):
-            self.when_done.addItem(label, val)
+            self.when_done.addItem(tr(label), val)
         self.when_done.setCurrentIndex(max(0, self.when_done.findData(settings.when_queue_done)))
-        f.addRow("When all downloads finish", self.when_done)
-        tabs.addTab(sc, "Scheduler")
+        f.addRow(tr("When all downloads finish"), self.when_done)
+        tabs.addTab(sc, tr("Scheduler"))
 
         # Browser
         br = QWidget()
@@ -874,21 +883,15 @@ class SettingsDialog(QDialog):
         bl.setContentsMargins(16, 16, 16, 16)
         bl.setSpacing(10)
         txt = QLabel(
-            "<b>Catch downloads from your browser</b><br><br>"
-            "<b>Chrome, Brave, Edge:</b> open the extensions page (chrome://extensions, brave://extensions or "
-            "edge://extensions), turn on <i>Developer mode</i>, click <i>Load unpacked</i> and choose the "
-            "<i>chromium</i> folder.<br><br>"
-            "<b>Firefox:</b> open about:debugging, click <i>This Firefox</i> → <i>Load Temporary Add-on</i> "
-            "and choose <i>barq-firefox.xpi</i>.<br><br>"
-            "Then right-click any link or video and choose <i>Download with Barq</i>.")
+            tr('<b>Catch downloads from your browser</b><br><br><b>Chrome, Brave, Edge:</b> open the extensions page (chrome://extensions, brave://extensions or edge://extensions), turn on <i>Developer mode</i>, click <i>Load unpacked</i> and choose the <i>chromium</i> folder.<br><br><b>Firefox:</b> open about:debugging, click <i>This Firefox</i> → <i>Load Temporary Add-on</i> and choose <i>barq-firefox.xpi</i>.<br><br>Then right-click any link or video and choose <i>Download with Barq</i>.'))
         txt.setWordWrap(True)
         txt.setTextFormat(Qt.RichText)
         bl.addWidget(txt)
-        open_ext = QPushButton("Open extension folder")
+        open_ext = QPushButton(tr("Open extension folder"))
         open_ext.clicked.connect(self._open_extension_folder)
         bl.addWidget(open_ext, 0, Qt.AlignLeft)
         bl.addStretch()
-        tabs.addTab(br, "Browser")
+        tabs.addTab(br, tr("Browser"))
 
         # Updates
         up = QWidget()
@@ -897,25 +900,25 @@ class SettingsDialog(QDialog):
         uf.setVerticalSpacing(12)
         from ..core.updater import build_info, current_ytdlp_version
         bi = build_info()
-        uf.addRow("Barq version", QLabel(bi["version"] + (f"  ({bi['commit'][:7]})" if bi["commit"] else "")))
-        uf.addRow("YouTube support", QLabel(current_ytdlp_version()))
-        self.auto_update = QCheckBox("Keep Barq and YouTube support up to date automatically")
+        uf.addRow(tr("Barq version"), QLabel(bi["version"] + (f"  ({bi['commit'][:7]})" if bi["commit"] else "")))
+        uf.addRow(tr("YouTube support"), QLabel(current_ytdlp_version()))
+        self.auto_update = QCheckBox(tr("Keep Barq and YouTube support up to date automatically"))
         self.auto_update.setChecked(settings.auto_update)
         uf.addRow("", self.auto_update)
         self.token = QLineEdit(settings.update_token)
         self.token.setEchoMode(QLineEdit.Password)
-        self.token.setPlaceholderText("Only needed while the GitHub repository is private")
-        uf.addRow("GitHub token", self.token)
-        self.check_now = QPushButton("Check for updates now")
+        self.token.setPlaceholderText(tr("Only needed while the GitHub repository is private"))
+        uf.addRow(tr("GitHub token"), self.token)
+        self.check_now = QPushButton(tr("Check for updates now"))
         self.check_now.clicked.connect(self._check_now)
         self.update_status = QLabel("", objectName="Muted")
         self.update_status.setWordWrap(True)
         uf.addRow("", self.check_now)
         uf.addRow("", self.update_status)
-        tabs.addTab(up, "Updates")
+        tabs.addTab(up, tr("Updates"))
 
         bb = QDialogButtonBox()
-        ok = bb.addButton("Save", QDialogButtonBox.AcceptRole)
+        ok = bb.addButton(tr("Save"), QDialogButtonBox.AcceptRole)
         ok.setObjectName("Primary")
         bb.addButton(QDialogButtonBox.Cancel)
         bb.accepted.connect(self._save)
@@ -927,10 +930,10 @@ class SettingsDialog(QDialog):
         self.s.update_token = self.token.text().strip()
         if not hasattr(win, "check_updates"):
             return
-        self.update_status.setText("Checking…")
+        self.update_status.setText(tr("Checking…"))
         win.check_updates(manual=True)
         QTimer.singleShot(6000, lambda: self.update_status.setText(
-            "\n".join(getattr(win, "_update_msg", [])) or "Still checking… a banner appears if an update is found."))
+            "\n".join(getattr(win, "_update_msg", [])) or tr("Still checking… a banner appears if an update is found.")))
 
     def _open_extension_folder(self):
         import sys
@@ -947,6 +950,10 @@ class SettingsDialog(QDialog):
         s.download_dir = self.folder.text().strip() or s.download_dir
         s.sort_into_category_folders = self.sort.isChecked()
         s.theme = self.theme.currentData()
+        if self.lang.currentData() != s.language:
+            s.language = self.lang.currentData()
+            from PySide6.QtWidgets import QMessageBox
+            QMessageBox.information(self, tr("Language"), tr("Restart Barq to switch the language."))
         s.watch_clipboard = self.clip.isChecked()
         s.notify_on_complete = self.notify.isChecked()
         s.minimize_to_tray = self.tray.isChecked()
@@ -996,7 +1003,7 @@ def set_autostart(enabled: bool) -> None:
 class PropertiesDialog(QDialog):
     def __init__(self, it: Item, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Download details")
+        self.setWindowTitle(tr("Download details"))
         self.setMinimumWidth(560)
         lay = QFormLayout(self)
         lay.setContentsMargins(20, 20, 20, 20)
@@ -1006,20 +1013,20 @@ class PropertiesDialog(QDialog):
             e = QLineEdit(text)
             e.setReadOnly(True)
             return e
-        lay.addRow("File", ro(it.filename))
-        lay.addRow("Saved to", ro(it.dest))
-        lay.addRow("Link", ro(it.url))
-        lay.addRow("Size", QLabel(fmt.size(it.size)))
-        lay.addRow("Status", QLabel(it.status.capitalize()))
-        lay.addRow("Added", QLabel(fmt.when(it.added_at)))
+        lay.addRow(tr("File"), ro(it.filename))
+        lay.addRow(tr("Saved to"), ro(it.dest))
+        lay.addRow(tr("Link"), ro(it.url))
+        lay.addRow(tr("Size"), QLabel(fmt.size(it.size)))
+        lay.addRow(tr("Status"), QLabel(it.status.capitalize()))
+        lay.addRow(tr("Added"), QLabel(fmt.when(it.added_at)))
         if it.completed_at:
-            lay.addRow("Finished", QLabel(fmt.when(it.completed_at)))
+            lay.addRow(tr("Finished"), QLabel(fmt.when(it.completed_at)))
         if it.note:
-            lay.addRow("Video", QLabel(it.note))
+            lay.addRow(tr("Video"), QLabel(it.note))
         if it.error:
             e = QLabel(it.error)
             e.setWordWrap(True)
-            lay.addRow("Error", e)
+            lay.addRow(tr("Error"), e)
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         bb.rejected.connect(self.reject)
         lay.addRow(bb)
@@ -1033,30 +1040,30 @@ class QueueDialog(QDialog):
         from ..core.queues import MAIN
         self.q = queue
         is_main = queue.id == MAIN
-        self.setWindowTitle("Queue")
+        self.setWindowTitle(tr("Queue"))
         self.setMinimumWidth(600)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 16)
         lay.setSpacing(12)
-        lay.addWidget(QLabel("Edit queue" if queue.name else "New queue", objectName="Big"))
+        lay.addWidget(QLabel(tr("Edit queue") if queue.name else tr("New queue"), objectName="Big"))
         f = QFormLayout()
         f.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         f.setVerticalSpacing(10)
         self.name = QLineEdit(queue.name)
-        self.name.setPlaceholderText("e.g. Night, Movies, Work")
+        self.name.setPlaceholderText(tr("e.g. Night, Movies, Work"))
         self.name.setEnabled(not is_main)
-        f.addRow("Name", self.name)
+        f.addRow(tr("Name"), self.name)
         self.max_active = QSpinBox()
         self.max_active.setRange(0, 20)
-        self.max_active.setSpecialValueText("No limit")
+        self.max_active.setSpecialValueText(tr("No limit"))
         self.max_active.setValue(queue.max_active)
         self.limit = QLineEdit("" if not queue.speed_limit else fmt.size(queue.speed_limit)
                                .replace(" ", "").replace("B", "").replace(".0", ""))
-        self.limit.setPlaceholderText("Unlimited (e.g. 500K, 2M)")
+        self.limit.setPlaceholderText(tr("Unlimited (e.g. 500K, 2M)"))
         if not is_main:  # the main queue uses the app-wide limits from Settings
-            f.addRow("Downloads at once", self.max_active)
-            f.addRow("Speed limit (/s)", self.limit)
-        self.sched = QCheckBox("Only download between these times")
+            f.addRow(tr("Downloads at once"), self.max_active)
+            f.addRow(tr("Speed limit (/s)"), self.limit)
+        self.sched = QCheckBox(tr("Only download between these times"))
         self.sched.setChecked(queue.schedule_enabled)
         f.addRow("", self.sched)
         times = QHBoxLayout()
@@ -1065,23 +1072,22 @@ class QueueDialog(QDialog):
         self.stop_t = QTimeEdit(QTime.fromString(queue.stop, "HH:mm"))
         self.stop_t.setDisplayFormat("HH:mm")
         times.addWidget(self.start_t)
-        times.addWidget(QLabel("to"))
+        times.addWidget(QLabel(tr("to")))
         times.addWidget(self.stop_t)
         times.addStretch()
-        f.addRow("From", times)
+        f.addRow(tr("From"), times)
         days = QHBoxLayout()
         days.setSpacing(14)
         self.days = []
         for i, d in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
-            cb = QCheckBox(d)
+            cb = QCheckBox(tr(d))
             cb.setChecked(i in queue.days)
             self.days.append(cb)
             days.addWidget(cb)
         days.addStretch()
-        f.addRow("Days", days)
+        f.addRow(tr("Days"), days)
         lay.addLayout(f)
-        hint = QLabel("Downloads in this queue wait outside these times and continue where they stopped "
-                      "when the time comes. Drag downloads in the list to change which one starts first.",
+        hint = QLabel(tr('Downloads in this queue wait outside these times and continue where they stopped when the time comes. Drag downloads in the list to change which one starts first.'),
                       objectName="Muted")
         hint.setWordWrap(True)
         lay.addWidget(hint)
@@ -1118,23 +1124,22 @@ class RefreshLinkDialog(QDialog):
     def __init__(self, manager: DownloadManager, item: Item, parent=None):
         super().__init__(parent)
         self.m, self.it = manager, item
-        self.setWindowTitle("Continue with a new link")
+        self.setWindowTitle(tr("Continue with a new link"))
         self.setMinimumWidth(560)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 18, 20, 16)
         lay.setSpacing(10)
-        lay.addWidget(QLabel("Continue with a new link", objectName="Big"))
-        done = f"{fmt.size(item.downloaded)} of {fmt.size(item.size)}" if item.size > 0 else "part of it"
+        lay.addWidget(QLabel(tr("Continue with a new link"), objectName="Big"))
         txt = QLabel(
-            f"<b>{item.filename or item.url}</b> stopped because its download link expired "
-            f"({done} is already saved).<br><br>"
-            "1. Open the page you downloaded it from and click its download button again. "
-            "Barq notices it's the same file and offers to continue.<br>"
-            "2. Or copy the new link and paste it here.")
+            tr("<b>{name}</b> stopped because its download link expired ({size} is already saved).",
+               name=item.filename or item.url, size=fmt.size(item.downloaded)) + "<br><br>"
+            + tr("1. Open the page you downloaded it from and click its download button again. "
+                 "Barq notices it's the same file and offers to continue.") + "<br>"
+            + tr("2. Or copy the new link and paste it here."))
         txt.setWordWrap(True)
         lay.addWidget(txt)
         self.url = QLineEdit()
-        self.url.setPlaceholderText("Paste the new download link")
+        self.url.setPlaceholderText(tr("Paste the new download link"))
         from PySide6.QtGui import QGuiApplication
         clip = QGuiApplication.clipboard().text().strip()
         if clip.startswith(("http://", "https://")) and clip != item.url and "\n" not in clip:
@@ -1145,14 +1150,14 @@ class RefreshLinkDialog(QDialog):
         lay.addWidget(self.status)
         btns = QHBoxLayout()
         page = item.referer or item.url.split("/", 3)[0] + "//" + item.url.split("/", 3)[2]
-        open_page = QPushButton("Open the download page")
+        open_page = QPushButton(tr("Open the download page"))
         open_page.setToolTip(page)
         open_page.clicked.connect(lambda: self._open(page))
         btns.addWidget(open_page)
         btns.addStretch()
-        cancel = QPushButton("Cancel")
+        cancel = QPushButton(tr("Cancel"))
         cancel.clicked.connect(self.reject)
-        self.go = QPushButton("Continue download", objectName="Primary")
+        self.go = QPushButton(tr("Continue download"), objectName="Primary")
         self.go.setDefault(True)
         self.go.clicked.connect(self._go)
         btns.addWidget(cancel)
@@ -1169,10 +1174,10 @@ class RefreshLinkDialog(QDialog):
     def _go(self):
         url = self.url.text().strip()
         if not url.startswith(("http://", "https://")):
-            self.status.setText("Paste a link that starts with http:// or https://")
+            self.status.setText(tr("Paste a link that starts with http:// or https://"))
             return
         self.go.setEnabled(False)
-        self.status.setText("Checking that it's the same file…")
+        self.status.setText(tr("Checking that it's the same file…"))
         fut = self.m.refresh_link(self.it.id, url)
 
         def done(reason):
@@ -1180,7 +1185,7 @@ class RefreshLinkDialog(QDialog):
             if isinstance(reason, Exception):
                 reason = str(reason)
             if reason:
-                self.status.setText(f"Can't continue with this link: {reason}")
+                self.status.setText(tr("Can't continue with this link: {reason}", reason=reason))
             else:
                 self.accept()
         self._bridges.append(run_bg(lambda: _wait(fut), done))

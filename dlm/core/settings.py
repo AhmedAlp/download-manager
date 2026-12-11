@@ -56,6 +56,7 @@ class Settings:
     embed_chapters: bool = True  # video sites: keep chapters so players can jump between parts
     embed_cover: bool = True  # video sites: thumbnail as the file's cover image
     theme: str = "dark"  # dark | light
+    language: str = "auto"  # auto (Windows language) | en | ar | tr
     watch_clipboard: bool = True
     notify_on_complete: bool = True
     minimize_to_tray: bool = True

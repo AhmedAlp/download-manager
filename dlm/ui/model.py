@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QStyle, QStyledItemDelegate, QWidget
 
 from ..core.manager import DownloadManager, Item
 from . import format as fmt
+from .i18n import tr, tr_dynamic
 from .theme import PALETTES, icon
 
 COLUMNS = ["Name", "Size", "Progress", "Speed", "Time left", "Status", "Added"]
@@ -95,7 +96,7 @@ class DownloadModel(QAbstractTableModel):
             if col == COL_ETA:
                 return fmt.duration(it.eta) if it.status == "downloading" else ""
             if col == COL_STATUS:
-                return STATUS_TEXT.get(it.status, it.status)
+                return tr(STATUS_TEXT.get(it.status, it.status))
             if col == COL_ADDED:
                 return fmt.when(it.added_at)
         if role == Qt.EditRole:  # used for sorting
@@ -112,9 +113,9 @@ class DownloadModel(QAbstractTableModel):
         if role == Qt.ToolTipRole:
             tip = f"{it.filename or ''}\n{it.url}"
             if it.error:
-                tip += f"\n\nError: {it.error}"
+                tip += "\n\n" + tr("Error: {error}", error=tr_dynamic(it.error))
             if it.note:
-                tip += f"\n{it.note}"
+                tip += f"\n{tr_dynamic(it.note)}"
             return tip
         if role == Qt.TextAlignmentRole and col in (COL_SIZE, COL_SPEED, COL_ETA):
             return int(Qt.AlignRight | Qt.AlignVCenter)
@@ -232,6 +233,9 @@ class SegmentMap(QWidget):
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
+        if self.layoutDirection() == Qt.RightToLeft:  # Arabic: the file fills from the right
+            p.translate(self.width(), 0)
+            p.scale(-1, 1)
         r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
         p.setPen(QPen(QColor(self.c["border"])))
         p.setBrush(QColor(self.c["track"]))

@@ -48,9 +48,16 @@ def main(argv: list[str] | None = None) -> int:
         return 0  # already running: it will show itself / add the links
 
     from ..core.manager import DownloadManager
+    from ..core.settings import Settings
+    from .i18n import install_qt_translations, is_rtl, set_language
+    settings = Settings.load()
+    set_language(settings.language)
+    install_qt_translations(app)
+    if is_rtl():
+        app.setLayoutDirection(Qt.RightToLeft)
     from .main_window import MainWindow
 
-    manager = DownloadManager()
+    manager = DownloadManager(settings)
     manager.start()
     win = MainWindow(manager)
 

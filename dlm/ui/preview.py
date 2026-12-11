@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QPushButton, QSlide
 from . import format as fmt
 from .dialogs import _wait, run_bg
 from .theme import PALETTES, icon
+from .i18n import tr, tr_dynamic
 
 
 def _clock(ms: int) -> str:
@@ -23,7 +24,7 @@ class PreviewDialog(QDialog):
         from PySide6.QtMultimediaWidgets import QVideoWidget
         self.m, self.it = manager, item
         self.c = PALETTES[manager.settings.theme]
-        self.setWindowTitle(f"Preview: {item.filename or 'download'}")
+        self.setWindowTitle(tr("Preview: {name}", name=item.filename or ""))
         self.resize(860, 560)
         self.setAttribute(Qt.WA_DeleteOnClose)
         lay = QVBoxLayout(self)
@@ -39,7 +40,7 @@ class PreviewDialog(QDialog):
         self.cover.setAlignment(Qt.AlignCenter)
         self.cover.setPixmap(icon("music", self.c["muted"], 96).pixmap(96, 96))
         self.stack.addWidget(self.cover)
-        self.msg = QLabel("Getting the preview ready…")
+        self.msg = QLabel(tr("Getting the preview ready…"))
         self.msg.setAlignment(Qt.AlignCenter)
         self.msg.setWordWrap(True)
         self.msg.setStyleSheet("color:#c9ccd6; font-size:11pt; padding:30px;")
@@ -60,8 +61,8 @@ class PreviewDialog(QDialog):
         bar.addWidget(self.slider, 1)
         self.time = QLabel("0:00 / 0:00", objectName="Muted")
         bar.addWidget(self.time)
-        self.more = QPushButton("Load newer part")
-        self.more.setToolTip("Pick up what has downloaded since the preview opened")
+        self.more = QPushButton(tr("Load newer part"))
+        self.more.setToolTip(tr("Pick up what has downloaded since the preview opened"))
         self.more.clicked.connect(lambda: self._load(keep_position=True))
         bar.addWidget(self.more)
         lay.addLayout(bar)
@@ -96,7 +97,7 @@ class PreviewDialog(QDialog):
         self.player.setSource(QUrl())  # let go of the file before re-reading it
         if self.it.status == "completed" and self.it.dest:
             self._final = True
-            self._play(self.it.dest, 1.0, "Download finished: this is the whole file")
+            self._play(self.it.dest, 1.0, tr("Download finished: this is the whole file"))
             return
         self.more.setEnabled(False)
         fut = self.m.preview_source(self.it.id)
@@ -105,13 +106,13 @@ class PreviewDialog(QDialog):
             self.more.setEnabled(True)
             if isinstance(res, Exception):
                 self.stack.setCurrentWidget(self.msg)
-                self.msg.setText(str(res))
+                self.msg.setText(tr_dynamic(str(res)))
                 return
             path, prefix, total = res
             frac = prefix / total if total > 0 else 1.0
-            note = (f"Downloaded so far: {fmt.size(prefix)} of {fmt.size(total)} can be played. "
-                    "Press “Load newer part” for more.") if total > 0 else \
-                "Playing what's downloaded so far. Press “Load newer part” for more."
+            note = tr("Downloaded so far: {done} of {total} can be played. Press “Load newer part” for more.",
+                      done=fmt.size(prefix), total=fmt.size(total)) if total > 0 else \
+                tr("Playing what's downloaded so far. Press “Load newer part” for more.")
             self._play(str(path), frac, note)
         self._bridges.append(run_bg(lambda: _wait(fut), done))
 
@@ -144,7 +145,7 @@ class PreviewDialog(QDialog):
             self.slider.setValue(ms)
         d = self.player.duration()
         lim = self._limit()
-        extra = f"  ·  playable to {_clock(lim)}" if self._playable < 1.0 and lim else ""
+        extra = "  ·  " + tr("playable to {time}", time=_clock(lim)) if self._playable < 1.0 and lim else ""
         self.time.setText(f"{_clock(ms)} / {_clock(d)}{extra}")
 
     def _toggle(self):
@@ -162,12 +163,12 @@ class PreviewDialog(QDialog):
     def _status(self, st):
         from PySide6.QtMultimedia import QMediaPlayer
         if st == QMediaPlayer.EndOfMedia and not self._final:
-            self.info.setText("Reached the end of what's downloaded. Press “Load newer part” to continue.")
+            self.info.setText(tr("Reached the end of what's downloaded. Press “Load newer part” to continue."))
 
     def _error(self, err, text):
         self.stack.setCurrentWidget(self.msg)
-        self.msg.setText("This part can't be played yet. Wait a little and press “Load newer part”."
-                         if not self._final else f"Can't play this file: {text}")
+        self.msg.setText(tr("This part can't be played yet. Wait a little and press “Load newer part”.")
+                         if not self._final else tr("Can't play this file: {error}", error=text))
 
     def closeEvent(self, e):
         self._watch.stop()
