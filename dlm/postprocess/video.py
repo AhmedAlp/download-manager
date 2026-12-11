@@ -48,8 +48,10 @@ class FixResult:
 def find_tool(name: str) -> str | None:
     """Look next to the app first (bundled ffmpeg), then on PATH."""
     exe = name + (".exe" if sys.platform == "win32" else "")
-    base = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
-    for cand in (base / "ffmpeg" / exe, base / exe):
+    bases = [Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))]
+    if getattr(sys, "frozen", False):
+        bases.insert(0, Path(sys.executable).parent)  # installed app: <install dir>\ffmpeg\ffmpeg.exe
+    for cand in [b / "ffmpeg" / exe for b in bases] + [b / exe for b in bases]:
         if cand.exists():
             return str(cand)
     return shutil.which(name)

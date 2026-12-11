@@ -390,6 +390,28 @@ class SettingsDialog(QDialog):
         f.addRow("When all downloads finish", self.when_done)
         tabs.addTab(sc, "Scheduler")
 
+        # Browser
+        br = QWidget()
+        bl = QVBoxLayout(br)
+        bl.setContentsMargins(16, 16, 16, 16)
+        bl.setSpacing(10)
+        txt = QLabel(
+            "<b>Catch downloads from your browser</b><br><br>"
+            "<b>Chrome, Brave, Edge:</b> open the extensions page (chrome://extensions, brave://extensions or "
+            "edge://extensions), turn on <i>Developer mode</i>, click <i>Load unpacked</i> and choose the "
+            "<i>chromium</i> folder.<br><br>"
+            "<b>Firefox:</b> open about:debugging, click <i>This Firefox</i> → <i>Load Temporary Add-on</i> "
+            "and choose <i>dlm-firefox.xpi</i>.<br><br>"
+            "Then right-click any link or video and choose <i>Download with DLM</i>.")
+        txt.setWordWrap(True)
+        txt.setTextFormat(Qt.RichText)
+        bl.addWidget(txt)
+        open_ext = QPushButton("Open extension folder")
+        open_ext.clicked.connect(self._open_extension_folder)
+        bl.addWidget(open_ext, 0, Qt.AlignLeft)
+        bl.addStretch()
+        tabs.addTab(br, "Browser")
+
         bb = QDialogButtonBox()
         ok = bb.addButton("Save", QDialogButtonBox.AcceptRole)
         ok.setObjectName("Primary")
@@ -397,6 +419,16 @@ class SettingsDialog(QDialog):
         bb.accepted.connect(self._save)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    def _open_extension_folder(self):
+        import sys
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if getattr(sys, "frozen", False):
+            folder = Path(sys.executable).parent / "extension"
+        else:
+            folder = Path(__file__).resolve().parents[2] / "dist"
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder if folder.exists() else folder.parent)))
 
     def _save(self):
         s = self.s
