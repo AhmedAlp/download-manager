@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from .engine import Downloader, DownloadError, Progress, Status
+from .postprocess import VideoFixError, diagnose, fix_video, is_video
 
 
 def human(n: float) -> str:
@@ -40,7 +41,7 @@ def _printer(p: Progress) -> None:
     sys.stdout.flush()
 
 
-async def _run(d: Downloader) -> int:
+async def _run(d: Downloader, fix: bool = True) -> int:
     loop = asyncio.get_running_loop()
     try:
         loop.add_signal_handler(signal.SIGINT, d.pause)
@@ -56,6 +57,46 @@ async def _run(d: Downloader) -> int:
         print(f"Paused. Resume with:  python -m dlm resume \"{st.state_path}\"")
         return 2
     print(f"Saved to {st.dest}")
+    if fix and is_video(st.dest):
+        _fix(st.dest)
+    return 0
+
+
+def _fix(path: str) -> int:
+    try:
+        r = fix_video(path)
+    except VideoFixError as e:
+        print(f"Video check: {e}")
+        return 1
+    if r.changed:
+        print(f"Video fixed so skipping forward is instant ({r.reason}): {r.path}")
+    else:
+        print("Video check: OK, it already seeks correctly")
+    return 0
+
+
+async def _run_site(url: str, a) -> int:
+    from .sites import SiteDownloader, SiteError
+    d = SiteDownloader(url, a.output_dir, max_height=a.quality, audio_only=a.audio_only,
+                       subtitles=a.subs, playlist=a.playlist, connections=a.connections,
+                       speed_limit=parse_speed(a.limit), on_progress=_printer,
+                       cookies_from_browser=a.cookies_from)
+    loop = asyncio.get_running_loop()
+    try:
+        loop.add_signal_handler(signal.SIGINT, d.pause)
+    except (NotImplementedError, RuntimeError):
+        signal.signal(signal.SIGINT, lambda *_: d.pause())
+    try:
+        status = await d.run()
+    except SiteError as e:
+        print(f"\nFailed: {e}")
+        return 1
+    print()
+    if status == Status.PAUSED:
+        print("Paused. Run the same command again to resume.")
+        return 2
+    for f in d.files:
+        print(f"Saved to {f}")
     return 0
 
 
@@ -72,9 +113,34 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("-c", "--connections", type=int, default=8)
         p.add_argument("-l", "--limit", help="speed limit, e.g. 500K or 2M (per second)")
     g.add_argument("--checksum", help="verify, e.g. sha256:abc123...")
+    g.add_argument("--no-fix", action="store_true", help="don't fix video seeking after download")
+    g.add_argument("-q", "--quality", type=int, help="video sites: max height, e.g. 1080")
+    g.add_argument("-a", "--audio-only", action="store_true", help="video sites: save audio as mp3")
+    g.add_argument("--subs", action="store_true", help="video sites: embed subtitles")
+    g.add_argument("--playlist", action="store_true", help="video sites: download the whole playlist")
+    g.add_argument("--cookies-from", help="video sites: use login cookies from chrome/firefox/brave/edge")
+    g.add_argument("--direct", action="store_true", help="never use video-site mode")
+    f = sub.add_parser("fix", help="fix a video so skipping forward/back is instant")
+    f.add_argument("files", nargs="+")
+    f.add_argument("--check", action="store_true", help="only report, don't change anything")
     a = ap.parse_args(argv)
 
+    if a.cmd == "fix":
+        rc = 0
+        for path in a.files:
+            if a.check:
+                reason = diagnose(path)
+                print(f"{path}: {reason or 'OK'}")
+            else:
+                print(f"{path}:")
+                rc |= _fix(path)
+        return rc
+
     kw = dict(connections=a.connections, speed_limit=parse_speed(a.limit), on_progress=_printer)
+    if a.cmd == "get" and not a.direct:
+        from .sites import is_supported_site
+        if is_supported_site(a.url):
+            return asyncio.run(_run_site(a.url, a))
     if a.cmd == "get":
         d = Downloader(a.url, a.output_dir, a.name, checksum=a.checksum, **kw)
     else:
@@ -82,4 +148,4 @@ def main(argv: list[str] | None = None) -> int:
             print(f"No such file: {a.state_file}")
             return 1
         d = Downloader.from_state_file(a.state_file, **kw)
-    return asyncio.run(_run(d))
+    return asyncio.run(_run(d, fix=not getattr(a, "no_fix", False)))
