@@ -13,3 +13,4 @@ ffmpeg/
 ffmpeg-tmp/
 ffmpeg.zip
 *.spec
+dlm/_build.py

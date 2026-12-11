@@ -49,6 +49,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\Barq.exe"; Description: "Start Barq now"; Flags: nowait postinstall skipifsilent
+; After a silent self-update, start Barq again.
+Filename: "{app}\Barq.exe"; Flags: nowait; Check: WizardSilent
 
 [UninstallRun]
 Filename: "taskkill.exe"; Parameters: "/IM Barq.exe /F"; Flags: runhidden; RunOnceId: "KillBarq"

@@ -583,6 +583,30 @@ class SettingsDialog(QDialog):
         bl.addStretch()
         tabs.addTab(br, "Browser")
 
+        # Updates
+        up = QWidget()
+        uf = QFormLayout(up)
+        uf.setContentsMargins(16, 16, 16, 16)
+        uf.setVerticalSpacing(12)
+        from ..core.updater import build_info, current_ytdlp_version
+        bi = build_info()
+        uf.addRow("Barq version", QLabel(bi["version"] + (f"  ({bi['commit'][:7]})" if bi["commit"] else "")))
+        uf.addRow("YouTube support", QLabel(current_ytdlp_version()))
+        self.auto_update = QCheckBox("Keep Barq and YouTube support up to date automatically")
+        self.auto_update.setChecked(settings.auto_update)
+        uf.addRow("", self.auto_update)
+        self.token = QLineEdit(settings.update_token)
+        self.token.setEchoMode(QLineEdit.Password)
+        self.token.setPlaceholderText("Only needed while the GitHub repository is private")
+        uf.addRow("GitHub token", self.token)
+        self.check_now = QPushButton("Check for updates now")
+        self.check_now.clicked.connect(self._check_now)
+        self.update_status = QLabel("", objectName="Muted")
+        self.update_status.setWordWrap(True)
+        uf.addRow("", self.check_now)
+        uf.addRow("", self.update_status)
+        tabs.addTab(up, "Updates")
+
         bb = QDialogButtonBox()
         ok = bb.addButton("Save", QDialogButtonBox.AcceptRole)
         ok.setObjectName("Primary")
@@ -590,6 +614,16 @@ class SettingsDialog(QDialog):
         bb.accepted.connect(self._save)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    def _check_now(self):
+        win = self.parent()
+        self.s.update_token = self.token.text().strip()
+        if not hasattr(win, "check_updates"):
+            return
+        self.update_status.setText("Checking…")
+        win.check_updates(manual=True)
+        QTimer.singleShot(6000, lambda: self.update_status.setText(
+            "\n".join(getattr(win, "_update_msg", [])) or "Still checking… a banner appears if an update is found."))
 
     def _open_extension_folder(self):
         import sys
@@ -622,6 +656,8 @@ class SettingsDialog(QDialog):
         s.schedule_stop = self.stop_t.time().toString("HH:mm")
         s.schedule_days = [i for i, cb in enumerate(self.days) if cb.isChecked()]
         s.when_queue_done = self.when_done.currentData()
+        s.auto_update = self.auto_update.isChecked()
+        s.update_token = self.token.text().strip()
         self.accept()
 
 

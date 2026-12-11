@@ -26,6 +26,8 @@ def send_to_running(msg: dict) -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    from ..core.updater import bootstrap_ytdlp
+    bootstrap_ytdlp()  # use the newest downloaded YouTube support, if any
     urls = [a for a in argv if a.startswith(("http://", "https://"))]
     minimized = "--minimized" in argv
 

@@ -65,6 +65,8 @@ class Settings:
     schedule_days: list[int] = field(default_factory=lambda: list(range(7)))  # 0 = Monday
     when_queue_done: str = "nothing"  # nothing | sleep | shutdown
     cookies_from_browser: str = ""  # chrome | edge | firefox | brave | ""
+    auto_update: bool = True
+    update_token: str = ""  # GitHub token, only needed while the repository is private
 
     @classmethod
     def load(cls) -> "Settings":

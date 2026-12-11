@@ -58,6 +58,9 @@ class MainWindow(QMainWindow):
 
         self.timer = QTimer(self, interval=500, timeout=self._refresh)
         self.timer.start()
+        QTimer.singleShot(8000, self.check_updates)
+        self.update_timer = QTimer(self, interval=6 * 3600 * 1000, timeout=self.check_updates)
+        self.update_timer.start()
         self._refresh()
 
     # ------------------------------------------------------------------ layout
@@ -174,6 +177,24 @@ class MainWindow(QMainWindow):
         top.addWidget(self.theme_btn)
         top.addWidget(self.settings_btn)
         cv.addLayout(top)
+
+        # Update banner (hidden until an update is found)
+        self.banner = QWidget(objectName="Banner")
+        self.banner.setAttribute(Qt.WA_StyledBackground, True)
+        bl = QHBoxLayout(self.banner)
+        bl.setContentsMargins(14, 8, 8, 8)
+        self.banner_text = QLabel("")
+        self.banner_text.setWordWrap(True)
+        bl.addWidget(self.banner_text, 1)
+        self.banner_btn = QPushButton("Update now", objectName="Primary")
+        self.banner_btn.clicked.connect(self._install_update)
+        bl.addWidget(self.banner_btn)
+        later = QPushButton("Later")
+        later.clicked.connect(lambda: self.banner.setVisible(False))
+        bl.addWidget(later)
+        self.banner.setVisible(False)
+        cv.addWidget(self.banner)
+        self._pending_update = None
 
         # Dashboard: live stats
         stats = QHBoxLayout()
@@ -610,6 +631,76 @@ class MainWindow(QMainWindow):
         if cat and cat.data(Qt.UserRole) != "All":
             title += f"  ·  {cat.text()}"
         self.list_title.setText(title)
+
+    # ------------------------------------------------------------------ updates
+    def check_updates(self, manual: bool = False):
+        """Keep YouTube support and Barq up to date (runs in the background)."""
+        from ..core import updater
+        from .dialogs import run_bg
+        if not (self.s.auto_update or manual):
+            return
+        self._upd_bridges = getattr(self, "_upd_bridges", [])
+
+        async def yt():
+            import asyncio
+            if manual or updater.due("ytdlp", 24):
+                r = await asyncio.to_thread(updater.update_ytdlp)
+                updater.save_check_time("ytdlp")
+                return r
+            return None
+
+        def yt_done(r):
+            if isinstance(r, Exception) or r is None:
+                return
+            if r.updated:
+                self.tray.showMessage("Barq", "YouTube support was updated. It's used from the next start.",
+                                      QSystemTrayIcon.Information, 5000)
+            if manual:
+                self._update_msg.append(r.message)
+
+        async def app():
+            import asyncio
+            r = await asyncio.to_thread(updater.check_app, self.s.update_token)
+            updater.save_check_time("app")
+            return r
+
+        def app_done(r):
+            if isinstance(r, Exception):
+                if manual:
+                    self._update_msg.append(f"Couldn't check for Barq updates: {r}")
+                return
+            if r.available:
+                self._pending_update = r
+                self.banner_text.setText(f"<b>A new version of Barq is ready</b> ({r.version}). "
+                                         "Updating takes about a minute and keeps your downloads.")
+                self.banner.setVisible(True)
+            elif manual:
+                self._update_msg.append(r.error or "Barq is up to date.")
+
+        self._update_msg = []
+        self._upd_bridges = [run_bg(yt, yt_done), run_bg(app, app_done)]
+
+    def _install_update(self):
+        from ..core import updater
+        from .dialogs import run_bg
+        upd = self._pending_update
+        if not upd:
+            return
+        self.banner_btn.setEnabled(False)
+        self.banner_text.setText("Downloading the update…")
+
+        async def go():
+            import asyncio
+            await asyncio.to_thread(updater.download_and_install, upd, self.s.update_token)
+
+        def done(r):
+            if isinstance(r, Exception):
+                self.banner_text.setText(f"Update failed: {r}")
+                self.banner_btn.setEnabled(True)
+                return
+            self.banner_text.setText("Installing… Barq will restart by itself.")
+            QTimer.singleShot(1500, self.quit)
+        self._upd_bridges.append(run_bg(go, done))
 
     # ------------------------------------------------------------ engine events
     def _on_event(self, kind: str, it: Item):
