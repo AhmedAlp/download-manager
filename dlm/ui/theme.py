@@ -52,6 +52,9 @@ def stylesheet(theme: str) -> str:
     QPushButton#Primary, QToolButton#Primary {{ background: {c['accent']}; border-color: {c['accent']};
         color: white; font-weight: 600; }}
     QPushButton#Primary:hover, QToolButton#Primary:hover {{ background: {QColor(c['accent']).lighter(112).name()}; }}
+    QPushButton#AddRound {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #4f8cff, stop:1 #7c4dff);
+        border: none; border-radius: 18px; padding: 0; }}
+    QPushButton#AddRound:hover {{ background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #6a9dff, stop:1 #9068ff); }}
     QPushButton#Chip {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px;
         padding: 6px 14px; min-width: 64px; font-weight: 600; }}
     QPushButton#Chip:hover {{ border-color: {c['accent']}; }}
