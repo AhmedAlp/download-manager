@@ -82,3 +82,18 @@ def test_web_page_link_is_treated_as_video_page(server, tmp_path, monkeypatch):
     assert called and it.kind == "site"
     assert not (tmp_path / "dl").exists() or not any((tmp_path / "dl").rglob("*"))
     m.shutdown()
+
+
+def test_duplicate_detection_after_remove(server, tmp_path, monkeypatch):
+    monkeypatch.setenv("DLM_HOME", str(tmp_path / "home"))
+    m = DownloadManager(Settings(download_dir=str(tmp_path / "dl")), db_path=tmp_path / "db.json")
+    m.start()
+    assert m.find_duplicate(server.url) is None
+    it = m.add(server.url)
+    assert wait_for(lambda: it.status == "completed")
+    assert m.find_duplicate(server.url + "#x")["where"] == "list"
+    m.remove(it.id)
+    assert wait_for(lambda: it.id not in m.items)
+    d = m.find_duplicate(server.url)
+    assert d["where"] == "history" and d["dest"] == it.dest
+    m.shutdown()

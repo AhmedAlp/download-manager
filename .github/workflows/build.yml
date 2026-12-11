@@ -9,6 +9,11 @@ on:
 permissions:
   contents: write
 
+# A newer push cancels the older build, so two builds never race to publish "latest".
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   windows:
     runs-on: windows-latest
@@ -89,7 +94,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -e
           gh release delete latest --yes --cleanup-tag 2>/dev/null || true
-          gh release create latest --target "$GITHUB_SHA" --prerelease --title "Barq (latest build)" \
-            --notes "Built automatically from the newest code on main ($GITHUB_SHA)." \
-            dist/Barq-Setup-*.exe dist/Barq-portable.zip dist/barq-extension-chromium.zip dist/barq-firefox.xpi
+          git push origin :refs/tags/latest 2>/dev/null || true
+          for i in 1 2 3; do
+            if gh release create latest --target "$GITHUB_SHA" --prerelease --title "Barq (latest build)" \
+                 --notes "Built automatically from the newest code on main ($GITHUB_SHA)." \
+                 dist/Barq-Setup-*.exe dist/Barq-portable.zip dist/barq-extension-chromium.zip dist/barq-firefox.xpi; then
+              exit 0
+            fi
+            sleep 10
+            gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          done
+          exit 1

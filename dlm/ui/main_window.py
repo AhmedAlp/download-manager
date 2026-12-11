@@ -150,7 +150,8 @@ class MainWindow(QMainWindow):
         tb.addSeparator()
         act("batch", "Add many", "list", self.batch_add, "Ctrl+Shift+N")
         act("open_folder", "Open folder", "folder", self.open_folder_selected)
-        for key in ("open_folder", "batch"):
+        act("history", "History", "clock", self.open_history, "Ctrl+H")
+        for key in ("open_folder", "batch", "history"):
             tb.widgetForAction(self.actions[key]).setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.search = QLineEdit(objectName="Search")
         self.search.setPlaceholderText("Search downloads")
@@ -610,6 +611,10 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction("Properties", lambda: PropertiesDialog(it, self).exec())
         m.exec(self.table.viewport().mapToGlobal(pos))
+
+    def open_history(self):
+        from .dialogs import HistoryDialog
+        HistoryDialog(self.m, self).exec()
 
     def open_settings(self):
         old_auto = self.s.start_with_windows

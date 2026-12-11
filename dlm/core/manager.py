@@ -100,6 +100,8 @@ class DownloadManager:
         self._dirty = False
         self._last_schedule_minute = ""
         self._had_work = False
+        from .history import History
+        self.history = History(self.db_path.parent / "history.jsonl")
         self._load()
 
     # ------------------------------------------------------------------ lifecycle
@@ -139,6 +141,19 @@ class DownloadManager:
         self._dirty = True
         self._call(self._pump)
         return item
+
+    def find_duplicate(self, url: str) -> dict | None:
+        """Was this link (or the same video) downloaded or added before?"""
+        from .history import normalize_url
+        key = normalize_url(url)
+        for it in sorted(self.items.values(), key=lambda i: -i.added_at):
+            if it.status != Status.FAILED.value and normalize_url(it.url) == key:
+                return {"where": "list", "item": it, "dest": it.dest, "status": it.status,
+                        "when": it.completed_at or it.added_at}
+        e = self.history.find(url)
+        if e:
+            return {"where": "history", "entry": e, "dest": e.dest, "status": "completed", "when": e.completed_at}
+        return None
 
     def resume(self, item_id: str) -> None:
         def go():
@@ -390,6 +405,10 @@ class DownloadManager:
         it.completed_at = time.time()
         it.speed = 0
         self._dirty = True
+        try:
+            self.history.add(it.url, it.filename, it.dest, it.size, it.completed_at)
+        except OSError:
+            pass
         self._emit("completed", it)
 
     def _when_queue_done(self) -> None:

@@ -77,6 +77,8 @@ def stylesheet(theme: str) -> str:
     QTableView::item:selected {{ background: {c['sel']}; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: none;
         border-bottom: 1px solid {c['border']}; padding: 8px; font-weight: 600; font-size: 9pt; }}
+    QWidget#Warn {{ background: {QColor(c['warn']).darker(400).name() if theme == 'dark' else '#fff6e0'};
+        border: 1px solid {c['warn']}; border-radius: 10px; }}
     QWidget#Banner {{ background: {c['sel']}; border: 1px solid {c['accent']}; border-radius: 12px; }}
     QWidget#StatCard {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 12px; }}
     QLabel#StatCaption {{ color: {c['muted']}; font-size: 8pt; font-weight: 600; letter-spacing: 1px; }}

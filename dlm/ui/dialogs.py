@@ -112,6 +112,21 @@ class AddDialog(QDialog):
         ch.addLayout(tv, 1)
         lay.addWidget(card)
 
+        # Duplicate warning
+        self.dup = QWidget(objectName="Warn")
+        self.dup.setAttribute(Qt.WA_StyledBackground, True)
+        dl = QHBoxLayout(self.dup)
+        dl.setContentsMargins(12, 8, 8, 8)
+        self.dup_text = QLabel("")
+        self.dup_text.setWordWrap(True)
+        dl.addWidget(self.dup_text, 1)
+        self.dup_open = QPushButton("Open existing file")
+        self.dup_open.clicked.connect(self._open_dup)
+        dl.addWidget(self.dup_open)
+        self.dup.setVisible(False)
+        lay.addWidget(self.dup)
+        self._dup = None
+
         # Quality chips (video sites)
         self.quality_box = QWidget()
         qv = QVBoxLayout(self.quality_box)
@@ -290,6 +305,7 @@ class AddDialog(QDialog):
             return
         self.title.setText(self.name.text() or "Looking up…")
         self.sub.setText(url)
+        self._check_duplicate(url)
         self._set_status("Checking the link…")
         if self._is_site:
             self._lookup_site(url)
@@ -362,6 +378,32 @@ class AddDialog(QDialog):
             headers["Cookie"] = self.cookies
         self._bridges.append(run_bg(lambda: probe_url(url, headers), show))
 
+    def _check_duplicate(self, url: str):
+        d = self.m.find_duplicate(url)
+        self._dup = d
+        if not d:
+            self.dup.setVisible(False)
+            self.start_btn.setText("  Download now")
+            return
+        exists = bool(d.get("dest")) and Path(d["dest"]).exists()
+        when = fmt.when(d.get("when") or 0)
+        if d["status"] == "completed":
+            msg = f"<b>You already downloaded this</b> ({when})."
+            msg += " The file is still on your PC." if exists else " The file was moved or deleted."
+        else:
+            msg = f"<b>This link is already in your list</b> ({d['status']}, added {when})."
+        self.dup_text.setText(msg)
+        self.dup_open.setVisible(exists)
+        self.dup.setVisible(True)
+        self.start_btn.setText("  Download again")
+
+    def _open_dup(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        if self._dup and self._dup.get("dest"):
+            QDesktopServices.openUrl(QUrl.fromLocalFile(self._dup["dest"]))
+            self.reject()
+
     # ------------------------------------------------------------------ accept
     def _accept(self, start: bool):
         url = self.url.text().strip()
@@ -378,6 +420,103 @@ class AddDialog(QDialog):
                         playlist=self.playlist.isVisible() and self.playlist.isChecked())
         self.m.add(url, start=start, **opts)
         self.accept()
+
+
+class HistoryDialog(QDialog):
+    """Everything downloaded before, even items removed from the list: search, open, download again."""
+
+    def __init__(self, manager: DownloadManager, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QAbstractItemView, QHeaderView, QTableWidget, QTableWidgetItem
+        self._QTableWidgetItem = QTableWidgetItem
+        self.m = manager
+        self.setWindowTitle("Download history")
+        self.resize(860, 520)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 20, 20, 20)
+        top = QHBoxLayout()
+        t = QLabel("Download history", objectName="Big")
+        top.addWidget(t)
+        top.addStretch()
+        self.search = QLineEdit(objectName="Search")
+        self.search.setPlaceholderText("Search history")
+        self.search.setClearButtonEnabled(True)
+        self.search.textChanged.connect(self._fill)
+        top.addWidget(self.search)
+        lay.addLayout(top)
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["File", "Size", "Finished", "Status"])
+        self.table.verticalHeader().hide()
+        self.table.setShowGrid(False)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        self.table.verticalHeader().setDefaultSectionSize(36)
+        hh = self.table.horizontalHeader()
+        hh.setSectionResizeMode(0, QHeaderView.Stretch)
+        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        for i, w in ((1, 90), (2, 150), (3, 90)):
+            self.table.setColumnWidth(i, w)
+        self.table.doubleClicked.connect(lambda *_: self._open())
+        lay.addWidget(self.table, 1)
+        row = QHBoxLayout()
+        clear = QPushButton("Clear history")
+        clear.clicked.connect(self._clear)
+        row.addWidget(clear)
+        row.addStretch()
+        for text, fn in (("Show in folder", self._reveal), ("Download again", self._again),
+                         ("Open", self._open)):
+            b = QPushButton(text, objectName="Primary" if text == "Open" else "")
+            b.clicked.connect(fn)
+            row.addWidget(b)
+        lay.addLayout(row)
+        self._fill()
+
+    def _fill(self, *_):
+        self.rows = self.m.history.search(self.search.text())[:2000]
+        self.table.setRowCount(len(self.rows))
+        for r, e in enumerate(self.rows):
+            vals = [e.filename or e.url, fmt.size(e.size), fmt.when(e.completed_at),
+                    "On disk" if e.exists else "Missing"]
+            for c, v in enumerate(vals):
+                it = self._QTableWidgetItem(v)
+                it.setToolTip(e.dest or e.url)
+                self.table.setItem(r, c, it)
+
+    def _current(self):
+        r = self.table.currentRow()
+        return self.rows[r] if 0 <= r < len(self.rows) else None
+
+    def _open(self):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        e = self._current()
+        if e and e.exists:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(e.dest))
+
+    def _reveal(self):
+        import subprocess
+        import sys
+        e = self._current()
+        if e and e.exists:
+            if sys.platform == "win32":
+                subprocess.Popen(["explorer", "/select,", e.dest])
+            else:
+                from PySide6.QtCore import QUrl
+                from PySide6.QtGui import QDesktopServices
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(Path(e.dest).parent)))
+
+    def _again(self):
+        e = self._current()
+        if e:
+            self.m.add(e.url)
+            self.accept()
+
+    def _clear(self):
+        from PySide6.QtWidgets import QMessageBox
+        if QMessageBox.question(self, "Clear history", "Forget all past downloads? Files stay on disk.") \
+                == QMessageBox.Yes:
+            self.m.history.clear()
+            self._fill()
 
 
 class BatchDialog(QDialog):
