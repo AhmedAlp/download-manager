@@ -1,0 +1,13 @@
+[project]
+name = "dlm"
+version = "0.1.0"
+description = "Fast, reliable download manager for Windows"
+requires-python = ">=3.11"
+dependencies = ["httpx>=0.27"]
+
+[project.scripts]
+dlm = "dlm.cli:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
