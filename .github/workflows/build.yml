@@ -50,7 +50,7 @@ jobs:
           $ytv = python -c "from yt_dlp.version import __version__; print(__version__)"
           "VERSION = `"$ver`"`nCOMMIT = `"${{ github.sha }}`"`nYTDLP = `"$ytv`"`n" | Out-File -Encoding utf8 dlm/_build.py
           pyinstaller --noconfirm --windowed --name Barq --icon packaging/barq.ico `
-            --collect-submodules yt_dlp --collect-submodules mutagen --collect-all libtorrent --hidden-import dlm._build --collect-submodules dlm --paths . packaging/launcher.py
+            --collect-submodules yt_dlp --collect-submodules mutagen --collect-submodules gallery_dl --collect-all libtorrent --hidden-import dlm._build --collect-submodules dlm --paths . packaging/launcher.py
           Copy-Item -Recurse ffmpeg dist/Barq/ffmpeg
           python tools/build_extension.py
 

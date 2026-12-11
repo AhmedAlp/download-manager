@@ -61,3 +61,47 @@ def test_grab_dialog_adds_picked(tmp_path, monkeypatch):
         assert it.dest_dir.endswith("My page") and it.referer == "http://127.0.0.1:1/page"
     finally:
         m.shutdown()
+
+
+def test_slow_hours_limit(tmp_path, monkeypatch):
+    from datetime import datetime
+    monkeypatch.setenv("DLM_HOME", str(tmp_path))
+    from dlm.core.manager import DownloadManager
+    from dlm.core.settings import Settings
+    m = DownloadManager(Settings(download_dir=str(tmp_path), global_speed_limit=2_000_000, slow_hours=True,
+                                 slow_limit=300_000, slow_start="09:00", slow_stop="18:00"))
+    assert m.effective_global_limit(datetime(2026, 12, 11, 10, 0)) == 300_000
+    assert m.effective_global_limit(datetime(2026, 12, 11, 20, 0)) == 2_000_000
+    m.settings.global_speed_limit = 0
+    assert m.effective_global_limit(datetime(2026, 12, 11, 20, 0)) == 0
+
+
+def test_sort_rules_and_site_folders():
+    from dlm.core.settings import Settings, site_name
+    s = Settings(download_dir="/d", sort_by_site=True,
+                 sort_rules=[{"by": "ext", "value": "pdf, epub", "folder": "Books"},
+                             {"by": "type", "value": "Music", "folder": "/music"},
+                             {"by": "site", "value": "github.com", "folder": "Code"}])
+    assert s.folder_for("a.mp4", "https://www.youtube.com/watch?v=1").replace("\\", "/") == "/d/Video/YouTube"
+    assert s.folder_for("b.jpg", "https://scontent.cdninstagram.com/b.jpg").replace("\\", "/") == "/d/Images/Instagram"
+    assert s.folder_for("c.PDF", "https://x.com/c.pdf").replace("\\", "/") == "/d/Books"
+    assert s.folder_for("d.mp3", "https://a.com/d.mp3") == "/music"
+    assert s.folder_for("e.zip", "https://codeload.github.com/e").replace("\\", "/") == "/d/Code"
+    assert site_name("files.example.co.uk") == "Example"
+
+
+def test_gallery_messages_to_items():
+    pytest.importorskip("gallery_dl")
+    from gallery_dl.extractor.message import Message
+    from dlm.sites.gallery import GalleryError, is_gallery, items_from
+    data = [(Message.Directory, {"category": "instagram", "description": "Sunset\nmore"}),
+            (Message.Url, "https://cdn.example/a.jpg?x=1", {"filename": "a1", "extension": "jpg", "width": 1080}),
+            (Message.Url, "https://cdn.example/b.mp4", {"filename": "b1", "extension": "mp4"}),
+            (Message.Url, "ytdl:https://x.com/i/status/1", {})]
+    g = items_from(data, "u")
+    assert g.title == "Sunset" and g.site == "instagram"
+    assert [(i["type"], i["name"]) for i in g.items] == [("image", "a1.jpg"), ("video", "b1.mp4"), ("stream", "")]
+    assert g.items[2]["url"] == "https://x.com/i/status/1"
+    assert is_gallery("https://www.instagram.com/p/ABC/") and not is_gallery("https://example.com/a.zip")
+    with pytest.raises(GalleryError):
+        items_from([(-1, {"error": "AuthRequired", "message": "login needed"})], "u")

@@ -38,6 +38,9 @@ A fast, reliable personal download manager.
 - **Whole playlists and channels:** each video becomes its own download in a folder named after the playlist.
 - **Virus check and checksums:** finished files are scanned with Microsoft Defender; right-click > Check file shows MD5/SHA-1/SHA-256 and compares with the website's value.
 - **Signed-in sites:** downloads from the extension carry your browser session, including video sites.
+- **Slow hours:** a slower overall speed limit during set hours (Settings > Connection), so browsing stays fast.
+- **Auto-sort rules:** folders by website (Video\\YouTube, Images\\Instagram) and your own rules by website, file type or extension.
+- **Social galleries:** paste or send an Instagram, X, Reddit (and more) post, album or profile and pick its photos and videos from a gallery (gallery-dl).
 - **When done:** sleep or shut down from the status bar, with a 60-second countdown you can cancel.
 
 Next: the browser extension (Chrome, Brave, Edge, Firefox) and a Windows installer.

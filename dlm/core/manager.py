@@ -109,7 +109,8 @@ class DownloadManager:
         self.listeners: list[EventCallback] = []
         self._running: dict[str, object] = {}  # id -> Downloader | SiteDownloader
         self._tasks: dict[str, asyncio.Task] = {}
-        self._limiter = RateLimiter(self.settings.global_speed_limit or None)
+        self._limiter = RateLimiter(self.effective_global_limit() or None)
+        self._applied_limit = self.effective_global_limit()
         self._qlimiters: dict[str, RateLimiter] = {}
         self._window_paused: set[str] = set()  # paused because their queue's time window closed
         self._loop = asyncio.new_event_loop()
@@ -243,9 +244,33 @@ class DownloadManager:
                                                 "queue", "sub_langs", "chapters", "cover", "convert_to")}
             self.add(it.url, **opts)
 
+    def slow_hours_active(self, now=None) -> bool:
+        s = self.settings
+        if not s.slow_hours or not s.slow_limit:
+            return False
+        from .queues import Queue
+        return Queue("slow", schedule_enabled=True, start=s.slow_start, stop=s.slow_stop).is_open(now)
+
+    def effective_global_limit(self, now=None) -> int:
+        """The overall limit right now: the normal one, or the slower one during the set hours."""
+        s = self.settings
+        limits = [x for x in (s.global_speed_limit, s.slow_limit if self.slow_hours_active(now) else 0) if x]
+        return min(limits) if limits else 0
+
+    def _apply_global_limit(self) -> None:
+        lim = self.effective_global_limit()
+        self._applied_limit = lim
+        self._limiter.set_rate(lim or None)
+        from ..sites.torrent import TorrentDownloader
+        for iid, d in list(self._running.items()):  # torrents take one plain number for everything
+            it = self.items.get(iid)
+            if isinstance(d, TorrentDownloader) and it:
+                d.set_speed_limit(min((x for x in (it.speed_limit, self.queue(it.queue).speed_limit, lim) if x),
+                                      default=None))
+
     def set_global_speed_limit(self, bps: int) -> None:
         self.settings.global_speed_limit = bps
-        self._loop.call_soon_threadsafe(self._limiter.set_rate, bps or None)
+        self._loop.call_soon_threadsafe(self._apply_global_limit)
 
     def set_item_speed_limit(self, item_id: str, bps: int) -> None:
         it = self.items.get(item_id)
@@ -305,7 +330,7 @@ class DownloadManager:
 
     def settings_changed(self) -> None:
         self.settings.save()
-        self._loop.call_soon_threadsafe(self._limiter.set_rate, self.settings.global_speed_limit or None)
+        self._loop.call_soon_threadsafe(self._apply_global_limit)
         for q in self.queues():
             if q.id in self._qlimiters:
                 self._loop.call_soon_threadsafe(self._qlimiters[q.id].set_rate, q.speed_limit or None)
@@ -493,7 +518,7 @@ class DownloadManager:
             self._had_work = True
 
     def _folder_for(self, it: Item, name: str) -> str:
-        return it.dest_dir or self.settings.folder_for(name)
+        return it.dest_dir or self.settings.folder_for(name, it.referer or it.url)
 
     async def _run_item(self, it: Item) -> None:
         it.status = Status.DOWNLOADING.value
@@ -606,11 +631,11 @@ class DownloadManager:
         from ..sites import SiteDownloader
         s = self.settings
         h = s.video_quality if it.max_height < 0 else it.max_height
-        d = SiteDownloader(it.url, it.dest_dir or s.folder_for("x.mp4" if not it.audio_only else "x.mp3"),
+        d = SiteDownloader(it.url, it.dest_dir or s.folder_for("x.mp4" if not it.audio_only else "x.mp3", it.url),
                            max_height=h or None, audio_only=it.audio_only, playlist=it.playlist,
                            connections=it.connections or s.connections,
                            speed_limit=min((x for x in (it.speed_limit, self.queue(it.queue).speed_limit,
-                                                        s.global_speed_limit) if x), default=None),
+                                                        self.effective_global_limit()) if x), default=None),
                            on_progress=self._progress_cb(it),
                            cookies_from_browser=s.cookies_from_browser or None,
                            referer=it.referer or None, cookies=it.cookies or "",
@@ -645,7 +670,7 @@ class DownloadManager:
         headers = {k: v for k, v in (("Referer", it.referer), ("Cookie", it.cookies)) if v}
         d = TorrentDownloader(it.url, it.dest_dir or s.download_dir, on_progress=self._progress_cb(it),
                               speed_limit=min((x for x in (it.speed_limit, self.queue(it.queue).speed_limit,
-                                                           s.global_speed_limit) if x), default=None),
+                                                           self.effective_global_limit()) if x), default=None),
                               cache_dir=app_dir() / "torrents", headers=headers)
         self._running[it.id] = d
         if not it.filename:
@@ -755,6 +780,8 @@ class DownloadManager:
         if minute == self._last_schedule_minute:
             return
         self._last_schedule_minute = minute
+        if self.effective_global_limit() != getattr(self, "_applied_limit", None):
+            self._apply_global_limit()  # slow hours started or ended
         closed = {q.id for q in self.queues() if not q.is_open()}
         for i, d in list(self._running.items()):
             it = self.items.get(i)

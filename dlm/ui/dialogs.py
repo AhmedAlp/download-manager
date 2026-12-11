@@ -598,7 +598,8 @@ class AddDialog(QDialog):
         """A playlist or channel as one download per video, in a folder named after it."""
         import os
         from ..engine.naming import sanitize
-        base = opts["dest_dir"] or self.m.settings.folder_for("x.mp3" if opts["audio_only"] else "x.mp4")
+        base = opts["dest_dir"] or self.m.settings.folder_for("x.mp3" if opts["audio_only"] else "x.mp4",
+                                                               self.url.text().strip())
         folder = os.path.join(base, sanitize(info.title) or "Playlist")
         opts = {**opts, "playlist": False, "dest_dir": folder}
         for n, (u, title) in enumerate(info.items, 1):
@@ -786,6 +787,15 @@ class SettingsDialog(QDialog):
         self.sort = QCheckBox(tr("Sort into folders by type (Video, Music, Documents…)"))
         self.sort.setChecked(settings.sort_into_category_folders)
         f.addRow("", self.sort)
+        self.by_site = QCheckBox(tr("…and by website (Video\\YouTube, Images\\Instagram)"))
+        self.by_site.setChecked(settings.sort_by_site)
+        srow = QHBoxLayout()
+        srow.addWidget(self.by_site)
+        srow.addStretch()
+        rules_b = QPushButton(tr("Sorting rules…"))
+        rules_b.clicked.connect(lambda: SortRulesDialog(self.s, self).exec())
+        srow.addWidget(rules_b)
+        f.addRow("", srow)
         self.theme = QComboBox()
         self.theme.addItem(tr("Dark"), "dark")
         self.theme.addItem(tr("Light"), "light")
@@ -832,6 +842,27 @@ class SettingsDialog(QDialog):
                                .replace(" ", "").replace("B", "").replace(".0", ""))
         self.limit.setPlaceholderText(tr("Unlimited (e.g. 500K, 2M)"))
         f.addRow(tr("Overall speed limit (/s)"), self.limit)
+        self.slow = QCheckBox(tr("Slower during these hours, so browsing stays fast"))
+        self.slow.setChecked(settings.slow_hours)
+        f.addRow("", self.slow)
+        srow = QHBoxLayout()
+        self.slow_limit = QLineEdit(fmt.size(settings.slow_limit).replace(" ", "").replace("B", "").replace(".0", ""))
+        self.slow_limit.setPlaceholderText("500K")
+        self.slow_limit.setMaximumWidth(90)
+        self.slow_start = QTimeEdit(QTime.fromString(settings.slow_start, "HH:mm"))
+        self.slow_start.setDisplayFormat("HH:mm")
+        self.slow_stop = QTimeEdit(QTime.fromString(settings.slow_stop, "HH:mm"))
+        self.slow_stop.setDisplayFormat("HH:mm")
+        srow.addWidget(self.slow_limit)
+        srow.addWidget(QLabel(tr("/s from")))
+        srow.addWidget(self.slow_start)
+        srow.addWidget(QLabel(tr("to")))
+        srow.addWidget(self.slow_stop)
+        srow.addStretch()
+        f.addRow(tr("Slow hours"), srow)
+        for w in (self.slow_limit, self.slow_start, self.slow_stop):
+            w.setEnabled(settings.slow_hours)
+            self.slow.toggled.connect(w.setEnabled)
         tabs.addTab(c, tr("Connection"))
 
         # Video
@@ -973,6 +1004,7 @@ class SettingsDialog(QDialog):
         s = self.s
         s.download_dir = self.folder.text().strip() or s.download_dir
         s.sort_into_category_folders = self.sort.isChecked()
+        s.sort_by_site = self.by_site.isChecked()
         s.theme = self.theme.currentData()
         if self.lang.currentData() != s.language:
             s.language = self.lang.currentData()
@@ -986,6 +1018,10 @@ class SettingsDialog(QDialog):
         s.connections = self.conns.value()
         s.max_active = self.active.value()
         s.global_speed_limit = fmt.parse_speed(self.limit.text())
+        s.slow_hours = self.slow.isChecked()
+        s.slow_limit = fmt.parse_speed(self.slow_limit.text()) or s.slow_limit
+        s.slow_start = self.slow_start.time().toString("HH:mm")
+        s.slow_stop = self.slow_stop.time().toString("HH:mm")
         s.fix_videos = self.fix.isChecked()
         s.convert_ts_to_mp4 = self.ts.isChecked()
         s.video_quality = self.quality.currentData()
@@ -1325,4 +1361,99 @@ class ChecksumDialog(QDialog):
         else:
             self.result.setText("✖ " + tr("No match: the file is different (damaged or changed)."))
             self.result.setStyleSheet("color: #ff5d6c; font-weight: 600;")
+
+
+class SortRulesDialog(QDialog):
+    """Your own rules for where files go: by website, file type or extension. First match wins."""
+    BY = (("site", "Website contains"), ("type", "File type is"), ("ext", "Extension is"))
+    TYPES = ("Video", "Music", "Documents", "Compressed", "Programs", "Images", "Other")
+
+    def __init__(self, settings: Settings, parent=None):
+        super().__init__(parent)
+        from PySide6.QtWidgets import QScrollArea
+        self.s = settings
+        self.setWindowTitle(tr("Sorting rules"))
+        self.resize(760, 440)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+        lay.addWidget(QLabel(tr("Sorting rules"), objectName="Big"))
+        hint = QLabel(tr("Checked from the top; the first rule that matches decides the folder. "
+                         "A folder without a drive letter is inside your download folder."), objectName="Muted")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+        self.box = QVBoxLayout()
+        self.box.setSpacing(8)
+        holder = QWidget()
+        hv = QVBoxLayout(holder)
+        hv.setContentsMargins(0, 0, 0, 0)
+        hv.addLayout(self.box)
+        hv.addStretch()
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QScrollArea.NoFrame)
+        area.setWidget(holder)
+        lay.addWidget(area, 1)
+        self.rows: list[tuple] = []
+        for r in settings.sort_rules or []:
+            self._add_row(r)
+        if not self.rows:
+            self._add_row({"by": "site", "value": "instagram.com", "folder": "Instagram"})
+        bottom = QHBoxLayout()
+        add = QPushButton(tr("+ Add rule"))
+        add.clicked.connect(lambda: self._add_row({"by": "site", "value": "", "folder": ""}))
+        bottom.addWidget(add)
+        bottom.addStretch()
+        cancel = QPushButton(tr("Cancel"))
+        cancel.clicked.connect(self.reject)
+        save = QPushButton(tr("Save"), objectName="Primary")
+        save.clicked.connect(self._save)
+        bottom.addWidget(cancel)
+        bottom.addWidget(save)
+        lay.addLayout(bottom)
+
+    def _add_row(self, r: dict):
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        by = QComboBox()
+        for key, label in self.BY:
+            by.addItem(tr(label), key)
+        by.setCurrentIndex(max(0, by.findData(r.get("by", "site"))))
+        value = QComboBox()
+        value.setEditable(True)
+        value.setMinimumWidth(170)
+
+        def fill_values(_=None, keep=r.get("value", "")):
+            value.clear()
+            if by.currentData() == "type":
+                for t in self.TYPES:
+                    value.addItem(tr(t), t)
+            value.setEditText(keep if by.currentData() != "type" else value.itemText(max(0, value.findData(keep))))
+        fill_values()
+        by.currentIndexChanged.connect(lambda _: fill_values(keep=""))
+        value.lineEdit().setPlaceholderText({"site": "youtube.com", "ext": "pdf, epub"}.get(by.currentData(), ""))
+        folder = QLineEdit(r.get("folder", ""))
+        folder.setPlaceholderText(tr("Folder, e.g. Videos\\YouTube"))
+        rm = QPushButton("✕")
+        rm.setFixedWidth(34)
+        h.addWidget(by)
+        h.addWidget(value)
+        h.addWidget(QLabel("→"))
+        h.addLayout(folder_row(self, folder), 1)
+        h.addWidget(rm)
+        entry = (row, by, value, folder)
+        rm.clicked.connect(lambda: (self.rows.remove(entry), row.deleteLater()))
+        self.rows.append(entry)
+        self.box.addWidget(row)
+
+    def _save(self):
+        rules = []
+        for _row, by, value, folder in self.rows:
+            v = value.currentData() if by.currentData() == "type" and value.currentData() else value.currentText()
+            if v.strip() and folder.text().strip():
+                rules.append({"by": by.currentData(), "value": v.strip(), "folder": folder.text().strip()})
+        self.s.sort_rules = rules
+        self.s.save()
+        self.accept()
 

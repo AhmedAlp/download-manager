@@ -193,7 +193,7 @@ class GrabDialog(QDialog):
 
     @staticmethod
     def _label(it: dict) -> str:
-        name = name_of(it["url"])
+        name = it.get("name") or name_of(it["url"])
         if len(name) > 22:
             name = name[:10] + "…" + name[-10:]
         dims = f"{it['w']}×{it['h']}" if it.get("w") and it.get("h") else ""
@@ -306,5 +306,5 @@ class GrabDialog(QDialog):
         for it in self._picked():
             kind = "site" if it.get("type") == "stream" or it["url"].split("?")[0].endswith((".m3u8", ".mpd")) \
                 else "direct"
-            self.m.add(it["url"], referer=self.referer, dest_dir=folder, kind=kind)
+            self.m.add(it["url"], referer=self.referer, dest_dir=folder, kind=kind, filename=it.get("name") or "")
         self.accept()

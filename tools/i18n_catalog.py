@@ -48,6 +48,9 @@ EXTRA = [
     "Play the video in your browser, then use the Barq button on it.",
     "Threat found by Microsoft Defender ({detail})", "Threat found by Microsoft Defender",
     "Scanning for viruses…", "No threats found", "Everything", "Videos", "Audio",
+    "No photos or videos found. If the post is private, open it in your browser while "
+    "signed in and send it with the Barq extension.",
+    "Website contains", "File type is", "Extension is",
 ]
 
 

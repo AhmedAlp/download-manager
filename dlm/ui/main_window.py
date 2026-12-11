@@ -469,6 +469,9 @@ class MainWindow(QMainWindow):
             li.setText(f"{base}  {n}" if n else base)
         self._update_details()
         self._update_actions()
+        if getattr(self, "_limit_shown", None) != (self.m.effective_global_limit(), self.m.slow_hours_active()):
+            self._limit_shown = (self.m.effective_global_limit(), self.m.slow_hours_active())
+            self._update_limit_label()
 
     def _animate_list(self):
         if not self.isVisible() or self.isMinimized() or not self.table.isVisible():
@@ -703,8 +706,11 @@ class MainWindow(QMainWindow):
             self.m.power_action(action)
 
     def _update_limit_label(self):
-        lim = self.s.global_speed_limit
-        self.sb_limit.setText(" " + tr("Limit: {speed}", speed=fmt.speed(lim) if lim else tr('Unlimited')))
+        lim = self.m.effective_global_limit()
+        text = tr("Limit: {speed}", speed=fmt.speed(lim) if lim else tr('Unlimited'))
+        if self.m.slow_hours_active():
+            text += "  " + tr("(slow hours until {time})", time=self.s.slow_stop)
+        self.sb_limit.setText(" " + text)
 
     def _set_global_limit(self, bps: int):
         self.m.set_global_speed_limit(bps)
@@ -762,6 +768,11 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------- actions
     def add_download(self, url: str = "", referer: str = "", cookies: str = "", filename: str = "",
                      silent: bool = False, kind: str | None = None):
+        if url and kind not in ("direct", "torrent") and not silent:
+            from ..sites.gallery import is_gallery
+            if is_gallery(url):
+                self.open_gallery(url, cookies)
+                return
         if silent and url:
             self.m.add(url, referer=referer, cookies=cookies, filename=filename, kind=kind)
             return
@@ -770,6 +781,27 @@ class MainWindow(QMainWindow):
         dlg.setAttribute(Qt.WA_DeleteOnClose)
         self._popups = [d for d in getattr(self, "_popups", []) if _alive(d)] + [dlg]
         bring_to_front(dlg)
+
+    def open_gallery(self, url: str, cookies: str = ""):
+        """Instagram / X / Reddit … post, album or profile: list every photo and video, then pick."""
+        from ..sites.gallery import list_media
+        from .dialogs import run_bg
+        from .grab import GrabDialog
+        self.statusBar().showMessage(tr("Looking for photos and videos…"))
+        QApplication.setOverrideCursor(Qt.BusyCursor)
+
+        def show(res):
+            QApplication.restoreOverrideCursor()
+            self.statusBar().clearMessage()
+            if isinstance(res, Exception):
+                from PySide6.QtWidgets import QMessageBox
+                QMessageBox.warning(self, tr("Couldn't open the gallery"), tr_dynamic(str(res))[:400])
+                return
+            dlg = GrabDialog(self.m, res.items, res.title, url, self)
+            dlg.setAttribute(Qt.WA_DeleteOnClose)
+            self._popups = [d for d in getattr(self, "_popups", []) if _alive(d)] + [dlg]
+            bring_to_front(dlg)
+        self._gallery_bridge = run_bg(lambda: list_media(url, cookies), show)
 
     def batch_add(self, text: str = ""):
         BatchDialog(self.m, text if isinstance(text, str) else "", self).exec()

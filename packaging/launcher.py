@@ -5,7 +5,8 @@ if len(sys.argv) > 2 and sys.argv[1] == "--self-test":
     # Used by the build: check that every optional part made it into the package.
     results = []
     for mod in ("yt_dlp", "libtorrent", "mutagen", "PySide6.QtMultimedia", "PySide6.QtSvg",
-                "dlm.ui.lang.ar", "dlm.ui.lang.tr", "dlm.ui.smooth", "dlm.sites.scrape"):
+                "dlm.ui.lang.ar", "dlm.ui.lang.tr", "dlm.ui.smooth", "dlm.sites.scrape",
+                "gallery_dl.extractor.instagram", "gallery_dl.extractor.twitter", "gallery_dl.extractor.reddit"):
         try:
             __import__(mod)
             results.append(f"ok {mod}")
