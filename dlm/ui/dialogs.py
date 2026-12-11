@@ -214,6 +214,10 @@ class AddDialog(QDialog):
         self.checksum = QLineEdit()
         self.checksum.setPlaceholderText("Optional, e.g. sha256:3a7bd3e2…")
         mf.addRow("Checksum", self.checksum)
+        self.queue = QComboBox()
+        for q in manager.queues():
+            self.queue.addItem(q.name, q.id)
+        mf.addRow("Queue", self.queue)
         self.more.setVisible(False)
         lay.addWidget(self.more)
 
@@ -471,7 +475,7 @@ class AddDialog(QDialog):
         opts = dict(filename=self.name.text().strip(), dest_dir=self.folder.text().strip(),
                     connections=self.conns.value(), speed_limit=fmt.parse_speed(self.limit.text()),
                     checksum=self.checksum.text().strip(), referer=self.referer, cookies=self.cookies,
-                    convert_to=self.after.currentData() or "")
+                    convert_to=self.after.currentData() or "", queue=self.queue.currentData() or "main")
         if self._is_site:
             b = self.chip_group.checkedButton()
             v = b.property("value") if b else -2
@@ -746,7 +750,7 @@ class SettingsDialog(QDialog):
         f = QFormLayout(sc)
         f.setContentsMargins(16, 16, 16, 16)
         f.setVerticalSpacing(12)
-        self.sched = QCheckBox("Start and stop downloads on a schedule")
+        self.sched = QCheckBox("Main queue: only download between these times")
         self.sched.setChecked(settings.schedule_enabled)
         f.addRow("", self.sched)
         self.start_t = QTimeEdit(QTime.fromString(settings.schedule_start, "HH:mm"))
@@ -925,3 +929,90 @@ class PropertiesDialog(QDialog):
         bb = QDialogButtonBox(QDialogButtonBox.Close)
         bb.rejected.connect(self.reject)
         lay.addRow(bb)
+
+
+class QueueDialog(QDialog):
+    """Create or edit a queue: name, how many at once, speed limit, time window."""
+
+    def __init__(self, queue, parent=None):
+        super().__init__(parent)
+        from ..core.queues import MAIN
+        self.q = queue
+        is_main = queue.id == MAIN
+        self.setWindowTitle("Queue")
+        self.setMinimumWidth(600)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(12)
+        lay.addWidget(QLabel("Edit queue" if queue.name else "New queue", objectName="Big"))
+        f = QFormLayout()
+        f.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        f.setVerticalSpacing(10)
+        self.name = QLineEdit(queue.name)
+        self.name.setPlaceholderText("e.g. Night, Movies, Work")
+        self.name.setEnabled(not is_main)
+        f.addRow("Name", self.name)
+        self.max_active = QSpinBox()
+        self.max_active.setRange(0, 20)
+        self.max_active.setSpecialValueText("No limit")
+        self.max_active.setValue(queue.max_active)
+        self.limit = QLineEdit("" if not queue.speed_limit else fmt.size(queue.speed_limit)
+                               .replace(" ", "").replace("B", "").replace(".0", ""))
+        self.limit.setPlaceholderText("Unlimited (e.g. 500K, 2M)")
+        if not is_main:  # the main queue uses the app-wide limits from Settings
+            f.addRow("Downloads at once", self.max_active)
+            f.addRow("Speed limit (/s)", self.limit)
+        self.sched = QCheckBox("Only download between these times")
+        self.sched.setChecked(queue.schedule_enabled)
+        f.addRow("", self.sched)
+        times = QHBoxLayout()
+        self.start_t = QTimeEdit(QTime.fromString(queue.start, "HH:mm"))
+        self.start_t.setDisplayFormat("HH:mm")
+        self.stop_t = QTimeEdit(QTime.fromString(queue.stop, "HH:mm"))
+        self.stop_t.setDisplayFormat("HH:mm")
+        times.addWidget(self.start_t)
+        times.addWidget(QLabel("to"))
+        times.addWidget(self.stop_t)
+        times.addStretch()
+        f.addRow("From", times)
+        days = QHBoxLayout()
+        days.setSpacing(14)
+        self.days = []
+        for i, d in enumerate(("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")):
+            cb = QCheckBox(d)
+            cb.setChecked(i in queue.days)
+            self.days.append(cb)
+            days.addWidget(cb)
+        days.addStretch()
+        f.addRow("Days", days)
+        lay.addLayout(f)
+        hint = QLabel("Downloads in this queue wait outside these times and continue where they stopped "
+                      "when the time comes. Drag downloads in the list to change which one starts first.",
+                      objectName="Muted")
+        hint.setWordWrap(True)
+        lay.addWidget(hint)
+
+        def toggle():
+            for w in (self.start_t, self.stop_t, *self.days):
+                w.setEnabled(self.sched.isChecked())
+        self.sched.toggled.connect(toggle)
+        toggle()
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self._ok)
+        bb.rejected.connect(self.reject)
+        lay.addWidget(bb)
+
+    def _ok(self):
+        name = self.name.text().strip()
+        if not name:
+            self.name.setFocus()
+            return
+        q = self.q
+        q.name = name
+        q.max_active = self.max_active.value()
+        q.speed_limit = fmt.parse_speed(self.limit.text())
+        q.schedule_enabled = self.sched.isChecked()
+        q.start = self.start_t.time().toString("HH:mm")
+        q.stop = self.stop_t.time().toString("HH:mm")
+        q.days = [i for i, cb in enumerate(self.days) if cb.isChecked()]
+        self.accept()

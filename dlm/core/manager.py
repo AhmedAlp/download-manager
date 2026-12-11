@@ -20,8 +20,9 @@ from typing import Callable
 
 from ..engine.downloader import Downloader, DownloadError, Progress
 from ..engine.models import Status
-from ..engine.ratelimit import RateLimiter
+from ..engine.ratelimit import ChainLimiter, RateLimiter
 from ..postprocess.video import VideoFixError, fix_video, is_video
+from .queues import MAIN, Queue, all_queues
 from .settings import Settings, app_dir, category_for
 
 
@@ -51,6 +52,8 @@ class Item:
     sub_langs: str | None = None  # sites: "en,ar"; None = settings default; "" = none
     chapters: bool | None = None  # sites: None = settings default
     cover: bool | None = None  # sites: None = settings default
+    queue: str = "main"  # queue id (see core.queues)
+    order: float = 0.0  # position in its queue; 0 = by time added
     convert_to: str = ""  # preset key to convert to after download (see postprocess.convert.PRESETS)
     # Runtime only (not saved):
     speed: float = field(default=0.0, metadata={"runtime": True})
@@ -99,6 +102,8 @@ class DownloadManager:
         self._running: dict[str, object] = {}  # id -> Downloader | SiteDownloader
         self._tasks: dict[str, asyncio.Task] = {}
         self._limiter = RateLimiter(self.settings.global_speed_limit or None)
+        self._qlimiters: dict[str, RateLimiter] = {}
+        self._window_paused: set[str] = set()  # paused because their queue's time window closed
         self._loop = asyncio.new_event_loop()
         self._thread = threading.Thread(target=self._loop.run_forever, name="dlm-engine", daemon=True)
         self._dirty = False
@@ -160,13 +165,18 @@ class DownloadManager:
         return None
 
     def resume(self, item_id: str) -> None:
+        self.resume_many([item_id])
+
+    def resume_many(self, item_ids: list[str]) -> None:
+        """Queue them all first, then start in queue order (so the order you set is respected)."""
         def go():
-            it = self.items.get(item_id)
-            if it and it.status in (Status.PAUSED.value, Status.FAILED.value):
-                it.status = Status.QUEUED.value
-                it.error = ""
-                self._emit("updated", it)
-                self._pump()
+            for i in item_ids:
+                it = self.items.get(i)
+                if it and it.status in (Status.PAUSED.value, Status.FAILED.value):
+                    it.status = Status.QUEUED.value
+                    it.error = ""
+                    self._emit("updated", it)
+            self._pump()
         self._call(go)
 
     def pause(self, item_id: str) -> None:
@@ -182,8 +192,7 @@ class DownloadManager:
         self._call(go)
 
     def resume_all(self) -> None:
-        for i in list(self.items):
-            self.resume(i)
+        self.resume_many(list(self.items))
 
     def pause_all(self) -> None:
         for i in list(self.items):
@@ -216,7 +225,8 @@ class DownloadManager:
         it = self.items.get(item_id)
         if it:
             opts = {k: getattr(it, k) for k in ("kind", "dest_dir", "connections", "speed_limit", "max_height",
-                                                "audio_only", "playlist", "referer", "cookies", "checksum")}
+                                                "audio_only", "playlist", "referer", "cookies", "checksum",
+                                                "queue", "sub_langs", "chapters", "cover", "convert_to")}
             self.add(it.url, **opts)
 
     def set_global_speed_limit(self, bps: int) -> None:
@@ -282,7 +292,75 @@ class DownloadManager:
     def settings_changed(self) -> None:
         self.settings.save()
         self._loop.call_soon_threadsafe(self._limiter.set_rate, self.settings.global_speed_limit or None)
+        for q in self.queues():
+            if q.id in self._qlimiters:
+                self._loop.call_soon_threadsafe(self._qlimiters[q.id].set_rate, q.speed_limit or None)
         self._call(self._pump)
+
+    # ---------------------------------------------------------------------- queues
+    def queues(self) -> list[Queue]:
+        return all_queues(self.settings)
+
+    def queue(self, qid: str) -> Queue:
+        return next((q for q in self.queues() if q.id == qid), self.queues()[0])
+
+    def save_queue(self, q: Queue) -> None:
+        """Add a new queue or update one (the main queue's settings live in the Scheduler tab)."""
+        if q.id == MAIN:
+            s = self.settings
+            s.schedule_enabled, s.schedule_start, s.schedule_stop = q.schedule_enabled, q.start, q.stop
+            s.schedule_days = list(q.days)
+        else:
+            rest = [d for d in self.settings.queues if d.get("id") != q.id]
+            pos = next((i for i, d in enumerate(self.settings.queues) if d.get("id") == q.id), len(rest))
+            rest.insert(pos, q.to_json())
+            self.settings.queues = rest
+        self.settings_changed()
+
+    def remove_queue(self, qid: str) -> None:
+        """Delete a queue; its downloads move to the main queue."""
+        if qid == MAIN:
+            return
+        self.settings.queues = [d for d in self.settings.queues if d.get("id") != qid]
+        for it in self.items.values():
+            if it.queue == qid:
+                it.queue = MAIN
+                self._emit("updated", it)
+        self._dirty = True
+        self.settings_changed()
+
+    def move_to_queue(self, item_ids: list[str], qid: str) -> None:
+        def go():
+            for i in item_ids:
+                it = self.items.get(i)
+                if it and it.queue != qid:
+                    it.queue = qid
+                    if i in self._running and not self.queue(qid).is_open():
+                        self._window_paused.add(i)
+                        self._running[i].pause()
+                    self._emit("updated", it)
+            self._dirty = True
+            self._pump()
+        self._call(go)
+
+    def ordered(self) -> list[Item]:
+        """All items in queue order (what starts first)."""
+        return sorted(self.items.values(), key=lambda i: i.order or i.added_at)
+
+    def move_before(self, item_ids: list[str], before_id: str | None) -> None:
+        """Drag-and-drop reordering: put ``item_ids`` just before ``before_id`` (None = at the end)."""
+        moving = [self.items[i] for i in item_ids if i in self.items]
+        rest = [it for it in self.ordered() if it.id not in item_ids]
+        pos = next((n for n, it in enumerate(rest) if it.id == before_id), len(rest))
+        for n, it in enumerate(rest[:pos] + moving + rest[pos:]):
+            it.order = float(n + 1)
+        self._dirty = True
+        self._call(self._pump)
+
+    def _qlimiter(self, qid: str) -> RateLimiter:
+        if qid not in self._qlimiters:
+            self._qlimiters[qid] = RateLimiter(self.queue(qid).speed_limit or None)
+        return self._qlimiters[qid]
 
     # ------------------------------------------------------------------- internals
     def _call(self, fn) -> None:
@@ -296,14 +374,34 @@ class DownloadManager:
                 pass
 
     def _pump(self) -> None:
+        queues = {q.id: q for q in self.queues()}
+        open_now = {qid: q.is_open() for qid, q in queues.items()}
         active = len(self._tasks)  # tasks exist from the moment they're scheduled
-        for it in sorted(self.items.values(), key=lambda i: i.added_at):
+        per_queue: dict[str, int] = {}
+        for i in self._tasks:
+            if i in self.items:
+                qid = self.items[i].queue if self.items[i].queue in queues else MAIN
+                per_queue[qid] = per_queue.get(qid, 0) + 1
+        for it in self.ordered():
             if active >= max(1, self.settings.max_active):
                 break
-            if it.status == Status.QUEUED.value and it.id not in self._tasks:
-                self._tasks[it.id] = self._loop.create_task(self._run_item(it))
-                active += 1
-                self._had_work = True
+            if it.status != Status.QUEUED.value or it.id in self._tasks:
+                continue
+            q = queues.get(it.queue) or queues[MAIN]
+            if not open_now[q.id]:
+                note = f"Waiting for {q.name} ({q.start})"
+                if it.note != note:
+                    it.note = note
+                    self._emit("updated", it)
+                continue
+            if q.max_active and per_queue.get(q.id, 0) >= q.max_active:
+                continue
+            if it.note.startswith("Waiting for "):
+                it.note = ""
+            self._tasks[it.id] = self._loop.create_task(self._run_item(it))
+            per_queue[q.id] = per_queue.get(q.id, 0) + 1
+            active += 1
+            self._had_work = True
 
     def _folder_for(self, it: Item, name: str) -> str:
         return it.dest_dir or self.settings.folder_for(name)
@@ -322,6 +420,11 @@ class DownloadManager:
             it.error = str(e) or type(e).__name__
             self._emit("failed", it)
         finally:
+            if it.id in self._window_paused:
+                self._window_paused.discard(it.id)
+                if it.status == Status.PAUSED.value:
+                    it.status = Status.QUEUED.value  # continues when the window opens again
+                    self._emit("updated", it)
             self._running.pop(it.id, None)
             self._tasks.pop(it.id, None)
             it.speed, it.active_conns = 0.0, 0
@@ -348,7 +451,8 @@ class DownloadManager:
         if it.cookies:
             headers["Cookie"] = it.cookies
         kw = dict(connections=it.connections or s.connections, speed_limit=it.speed_limit or None,
-                  on_progress=self._progress_cb(it), headers=headers, global_limiter=self._limiter,
+                  on_progress=self._progress_cb(it), headers=headers,
+                  global_limiter=ChainLimiter(self._qlimiter(it.queue), self._limiter),
                   checksum=it.checksum or None)
         state_file = Path(it.dest + ".dlm.json") if it.dest else None
         if not (state_file and state_file.exists()) and await self._is_web_page(it.url, headers):
@@ -407,7 +511,8 @@ class DownloadManager:
         d = SiteDownloader(it.url, it.dest_dir or s.folder_for("x.mp4" if not it.audio_only else "x.mp3"),
                            max_height=h or None, audio_only=it.audio_only, playlist=it.playlist,
                            connections=it.connections or s.connections,
-                           speed_limit=it.speed_limit or s.global_speed_limit or None,
+                           speed_limit=min((x for x in (it.speed_limit, self.queue(it.queue).speed_limit,
+                                                        s.global_speed_limit) if x), default=None),
                            on_progress=self._progress_cb(it),
                            cookies_from_browser=s.cookies_from_browser or None,
                            referer=it.referer or None,
@@ -486,23 +591,18 @@ class DownloadManager:
             await asyncio.sleep(2)
 
     def _check_schedule(self) -> None:
-        s = self.settings
-        if not s.schedule_enabled:
-            return
-        now = datetime.now()
-        minute = now.strftime("%H:%M")
-        if minute == self._last_schedule_minute or now.weekday() not in s.schedule_days:
+        """Pause downloads whose queue's time window just closed; start ones whose window opened."""
+        minute = datetime.now().strftime("%H:%M")
+        if minute == self._last_schedule_minute:
             return
         self._last_schedule_minute = minute
-        if minute == s.schedule_start:
-            for it in self.items.values():
-                if it.status == Status.PAUSED.value:
-                    it.status = Status.QUEUED.value
-                    self._emit("updated", it)
-            self._pump()
-        elif minute == s.schedule_stop:
-            for d in list(self._running.values()):
+        closed = {q.id for q in self.queues() if not q.is_open()}
+        for i, d in list(self._running.items()):
+            it = self.items.get(i)
+            if it and (it.queue if it.queue in {q.id for q in self.queues()} else MAIN) in closed:
+                self._window_paused.add(i)
                 d.pause()
+        self._pump()
 
     # ---------------------------------------------------------------- persistence
     def _load(self) -> None:

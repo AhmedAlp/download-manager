@@ -66,6 +66,7 @@ class Settings:
     schedule_start: str = "02:00"
     schedule_stop: str = "08:00"
     schedule_days: list[int] = field(default_factory=lambda: list(range(7)))  # 0 = Monday
+    queues: list[dict] = field(default_factory=list)  # extra queues (see core.queues.Queue)
     when_queue_done: str = "nothing"  # nothing | sleep | shutdown
     cookies_from_browser: str = ""  # chrome | edge | firefox | brave | ""
     auto_update: bool = True

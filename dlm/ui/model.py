@@ -125,11 +125,15 @@ class FilterProxy(QSortFilterProxyModel):
     def __init__(self):
         super().__init__()
         self.category = "All"
+        self.queue = None  # None = every queue
+        self.by_order = False  # sort by queue order (what starts first)
         self.status = None  # None | "active" | "completed" | "unfinished" | "failed"
         self.text = ""
         self.setSortRole(Qt.EditRole)
 
-    def set_filter(self, category=None, status=None, text=None):
+    def set_filter(self, category=None, status=None, text=None, queue="keep"):
+        if queue != "keep":
+            self.queue = queue
         if category is not None:
             self.category = category
         self.status = status if status != "keep" else self.status
@@ -143,6 +147,8 @@ class FilterProxy(QSortFilterProxyModel):
             return False
         if self.category != "All" and it.category != self.category:
             return False
+        if self.queue and (it.queue or "main") != self.queue:
+            return False
         s = it.status
         if self.status == "active" and s not in ("downloading", "queued", "probing", "verifying"):
             return False
@@ -155,6 +161,14 @@ class FilterProxy(QSortFilterProxyModel):
         if self.text and self.text not in (it.filename or "").lower() and self.text not in it.url.lower():
             return False
         return True
+
+
+    def lessThan(self, left, right):
+        if self.by_order:
+            a, b = self.sourceModel().item(left.row()), self.sourceModel().item(right.row())
+            if a and b:
+                return (a.order or a.added_at) < (b.order or b.added_at)
+        return super().lessThan(left, right)
 
 
 class ProgressDelegate(QStyledItemDelegate):

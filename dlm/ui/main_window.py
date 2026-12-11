@@ -11,7 +11,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QListView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFrame, QListView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QSizePolicy, QSplitter, QStatusBar, QSystemTrayIcon, QTableView, QToolBar,
                                QToolButton, QVBoxLayout, QWidget)
@@ -20,7 +20,7 @@ from ..core.manager import DownloadManager, Item
 from . import format as fmt
 from .dialogs import (AddDialog, BatchDialog, PropertiesDialog, SettingsDialog, extract_urls, set_autostart)
 from .model import (COL_ADDED, COL_NAME, COL_PROGRESS, COL_SIZE, COL_STATUS, CATEGORY_ICON, DownloadModel,
-                    FilterProxy, SegmentMap, display_name)
+                    FilterProxy, ItemRole, SegmentMap, display_name)
 from .widgets import CardDelegate, SpeedGraph, StatCard
 from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
@@ -104,6 +104,24 @@ class MainWindow(QMainWindow):
             li.setData(Qt.UserRole + 1, ic)
             self.nav_status.addItem(li)
         sv.addWidget(self.nav_status)
+        qh = QHBoxLayout()
+        qh.setContentsMargins(0, 0, 0, 0)
+        qh.addWidget(QLabel("QUEUES", objectName="SectionTitle"))
+        qh.addStretch()
+        self.add_queue_btn = QToolButton(objectName="MiniBtn")
+        self.add_queue_btn.setToolTip("New queue")
+        self.add_queue_btn.setCursor(Qt.PointingHandCursor)
+        self.add_queue_btn.setAutoRaise(True)
+        self.add_queue_btn.clicked.connect(lambda: self.edit_queue(None))
+        qh.addWidget(self.add_queue_btn)
+        sv.addLayout(qh)
+        self.nav_queue = QListWidget(objectName="Nav")
+        self.nav_queue.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.nav_queue.customContextMenuRequested.connect(self._queue_menu)
+        self.nav_queue.itemDoubleClicked.connect(
+            lambda li: li.data(Qt.UserRole) and self.edit_queue(li.data(Qt.UserRole)))
+        sv.addWidget(self.nav_queue)
+        self._fill_queues()
         sv.addWidget(QLabel("CATEGORIES", objectName="SectionTitle"))
         self.nav_cat = QListWidget(objectName="Nav")
         for cat in ("All", "Video", "Music", "Documents", "Compressed", "Programs", "Images", "Other"):
@@ -116,6 +134,7 @@ class MainWindow(QMainWindow):
         self.nav_cat.setCurrentRow(0)
         self.nav_status.currentItemChanged.connect(self._apply_filter)
         self.nav_cat.currentItemChanged.connect(self._apply_filter)
+        self.nav_queue.currentItemChanged.connect(self._apply_filter)
         h.addWidget(side)
 
         # Content
@@ -217,6 +236,7 @@ class MainWindow(QMainWindow):
         lh.addWidget(QLabel("Sort by", objectName="Muted"))
         self.sort_box = QComboBox()
         for label, col, order in (("Newest first", COL_ADDED, Qt.DescendingOrder),
+                                  ("Queue order", "order", Qt.AscendingOrder),
                                   ("Oldest first", COL_ADDED, Qt.AscendingOrder),
                                   ("Name", COL_NAME, Qt.AscendingOrder),
                                   ("Size", COL_SIZE, Qt.DescendingOrder),
@@ -246,6 +266,10 @@ class MainWindow(QMainWindow):
         self.delegate.action.connect(self._card_action)
         self.table.setItemDelegate(self.delegate)
         self.table.viewport().installEventFilter(self)
+        self._drag = None  # drag-to-reorder state
+        self.drop_line = QFrame(self.table.viewport())
+        self.drop_line.setFixedHeight(3)
+        self.drop_line.hide()
         self.proxy.sort(COL_ADDED, Qt.DescendingOrder)
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_details())
 
@@ -357,7 +381,9 @@ class MainWindow(QMainWindow):
         self.theme_btn.setIcon(icon("sun" if t == "dark" else "moon", c["text"]))
         self.settings_btn.setIcon(icon("settings", c["text"]))
         self.sb_limit.setIcon(icon("gauge", c["muted"], 16))
-        for lw in (self.nav_status, self.nav_cat):
+        self.add_queue_btn.setIcon(icon("plus", c["muted"], 14))
+        self.drop_line.setStyleSheet(f"background:{c['accent']}; border-radius:1px;")
+        for lw in (self.nav_status, self.nav_cat, self.nav_queue):
             for i in range(lw.count()):
                 li = lw.item(i)
                 li.setIcon(icon(li.data(Qt.UserRole + 1), c["muted"], 18))
@@ -398,6 +424,15 @@ class MainWindow(QMainWindow):
             base = li.text().split("  ")[0]
             n = counts.get(li.data(Qt.UserRole), 0)
             li.setText(f"{base}  {n}" if n else base)
+        waiting: dict = {}
+        for i in items:
+            if i.status != "completed":
+                waiting[i.queue or "main"] = waiting.get(i.queue or "main", 0) + 1
+        for r in range(1, self.nav_queue.count()):
+            li = self.nav_queue.item(r)
+            base = li.text().split("  ")[0]
+            n = waiting.get(li.data(Qt.UserRole), 0)
+            li.setText(f"{base}  {n}" if n else base)
         self._update_details()
         self._update_actions()
 
@@ -426,7 +461,9 @@ class MainWindow(QMainWindow):
 
     def _apply_sort(self):
         col, order = self.sort_box.currentData()
-        self.proxy.sort(col, order)
+        self.proxy.by_order = col == "order"
+        self.proxy.sort(-1)
+        self.proxy.sort(COL_ADDED if col == "order" else col, order)
 
     def _card_action(self, name: str, it):
         if name == "pause":
@@ -448,6 +485,8 @@ class MainWindow(QMainWindow):
 
     def eventFilter(self, obj, ev):
         if obj is self.table.viewport():
+            if self._drag_event(ev):
+                return True
             if ev.type() == QEvent.MouseMove:
                 idx = self.table.indexAt(ev.position().toPoint())
                 row = idx.row() if idx.isValid() else -1
@@ -459,6 +498,131 @@ class MainWindow(QMainWindow):
                 self.delegate.hover_btn = ""
                 self.table.viewport().update()
         return super().eventFilter(obj, ev)
+
+    # --------------------------------------------------------- drag to reorder
+    def _drag_event(self, ev) -> bool:
+        """Drag downloads up/down to choose which starts first. Returns True if it used the event."""
+        t = ev.type()
+        if t == QEvent.MouseButtonPress and ev.button() == Qt.LeftButton:
+            idx = self.table.indexAt(ev.position().toPoint())
+            self._drag = {"pos": ev.position().toPoint(), "item": idx.data(ItemRole), "on": False} \
+                if idx.isValid() and not self.delegate.hover_btn else None
+            return False
+        if t == QEvent.MouseMove and self._drag and ev.buttons() & Qt.LeftButton:
+            pos = ev.position().toPoint()
+            if not self._drag["on"]:
+                if (pos - self._drag["pos"]).manhattanLength() < 12:
+                    return False
+                self._drag["on"] = True
+                self.table.viewport().setCursor(Qt.ClosedHandCursor)
+                i = self.sort_box.findText("Queue order")
+                if self.sort_box.currentIndex() != i:
+                    # Reordering only makes sense when the list shows the order downloads start in.
+                    self.sort_box.setCurrentIndex(i)
+                    self.statusBar().showMessage("Sorted by queue order: downloads start from the top", 5000)
+            row, y = self._drop_row(pos)
+            self._drag["target"] = row
+            self.drop_line.setGeometry(8, max(0, y - 1), self.table.viewport().width() - 16, 3)
+            self.drop_line.show()
+            self.drop_line.raise_()
+            return True
+        if t == QEvent.MouseButtonRelease and self._drag:
+            d, self._drag = self._drag, None
+            if not d["on"]:
+                return False
+            self.drop_line.hide()
+            self.table.viewport().unsetCursor()
+            self._drop(d["item"], d.get("target", 0))
+            return True
+        return False
+
+    def _drop_row(self, pos) -> tuple[int, int]:
+        """Row the dragged items would go before, and where to draw the line."""
+        n = self.proxy.rowCount()
+        idx = self.table.indexAt(pos)
+        if not idx.isValid():
+            if n == 0:
+                return 0, 0
+            last = self.table.visualRect(self.proxy.index(n - 1, 0))
+            if pos.y() < self.table.visualRect(self.proxy.index(0, 0)).top():
+                return 0, self.table.visualRect(self.proxy.index(0, 0)).top()
+            return n, last.bottom()
+        r = self.table.visualRect(idx)
+        if pos.y() < r.center().y():
+            return idx.row(), r.top()
+        return idx.row() + 1, r.bottom()
+
+    def _drop(self, dragged, target_row: int):
+        sel = self.selected()
+        moving = [i.id for i in sel] if dragged in sel else [dragged.id]
+        target = None
+        for r in range(target_row, self.proxy.rowCount()):
+            it = self.proxy.index(r, 0).data(ItemRole)
+            if it.id not in moving:
+                target = it.id
+                break
+        self.m.move_before(moving, target)
+
+    # ------------------------------------------------------------------- queues
+    def _fill_queues(self):
+        cur = self.nav_queue.currentItem()
+        cur_id = cur.data(Qt.UserRole) if cur else None
+        self.nav_queue.blockSignals(True)
+        self.nav_queue.clear()
+        li = QListWidgetItem("All queues")
+        li.setData(Qt.UserRole, None)
+        li.setData(Qt.UserRole + 1, "list")
+        self.nav_queue.addItem(li)
+        for q in self.m.queues():
+            li = QListWidgetItem(q.name)
+            li.setData(Qt.UserRole, q.id)
+            li.setData(Qt.UserRole + 1, "clock" if q.schedule_enabled else "download")
+            tip = [f"From {q.start} to {q.stop}" if q.schedule_enabled else "Any time"]
+            if q.max_active:
+                tip.append(f"{q.max_active} at once")
+            if q.speed_limit:
+                tip.append(f"max {fmt.speed(q.speed_limit)}")
+            li.setToolTip(" · ".join(tip) + "\nRight-click for options")
+            self.nav_queue.addItem(li)
+            if q.id == cur_id:
+                self.nav_queue.setCurrentItem(li)
+        if not self.nav_queue.currentItem():
+            self.nav_queue.setCurrentRow(0)
+        self.nav_queue.setFixedHeight(self.nav_queue.count() * 36 + 4)
+        c = PALETTES[self.s.theme]
+        for i in range(self.nav_queue.count()):
+            li = self.nav_queue.item(i)
+            li.setIcon(icon(li.data(Qt.UserRole + 1), c["muted"], 18))
+        self.nav_queue.blockSignals(False)
+
+    def edit_queue(self, qid: str | None, move_items: list | None = None):
+        from ..core.queues import Queue
+        from .dialogs import QueueDialog
+        q = self.m.queue(qid) if qid else Queue("")
+        if QueueDialog(q, self).exec():
+            self.m.save_queue(q)
+            if move_items:
+                self.m.move_to_queue(move_items, q.id)
+            self._fill_queues()
+
+    def _queue_menu(self, pos):
+        li = self.nav_queue.itemAt(pos)
+        if not li or not li.data(Qt.UserRole):
+            return
+        qid = li.data(Qt.UserRole)
+        c = PALETTES[self.s.theme]
+        ids = [i.id for i in self.m.items.values() if (i.queue or "main") == qid]
+        m = QMenu(self)
+        m.addAction(icon("play", c["text"], 16), "Start queue", lambda: self.m.resume_many(ids))
+        m.addAction(icon("pause", c["text"], 16), "Pause queue", lambda: [self.m.pause(i) for i in ids])
+        m.addSeparator()
+        m.addAction(icon("settings", c["text"], 16), "Edit queue…", lambda: self.edit_queue(qid))
+        if qid != "main":
+            def delete():
+                self.m.remove_queue(qid)
+                self._fill_queues()
+            m.addAction(icon("trash", c["err"], 16), "Delete queue (downloads go to Main queue)", delete)
+        m.exec(self.nav_queue.viewport().mapToGlobal(pos))
 
     def _update_limit_label(self):
         lim = self.s.global_speed_limit
@@ -609,6 +773,18 @@ class MainWindow(QMainWindow):
         for label, bps in (("Unlimited", 0), ("200 KB/s", 200 * 1024), ("500 KB/s", 500 * 1024),
                            ("1 MB/s", 1024**2), ("3 MB/s", 3 * 1024**2)):
             lm.addAction(label, lambda b=bps: [self.m.set_item_speed_limit(i.id, b) for i in sel])
+        qm = m.addMenu(icon("list", c["text"], 16), "Move to queue")
+        for q in self.m.queues():
+            a = qm.addAction(q.name, lambda qid=q.id: self.m.move_to_queue([i.id for i in sel], qid))
+            a.setCheckable(True)
+            a.setChecked(all((i.queue or "main") == q.id for i in sel))
+        qm.addSeparator()
+        qm.addAction("New queue…", lambda: self.edit_queue(None, [i.id for i in sel]))
+        if any(i.status != "completed" for i in sel):
+            m.addAction(icon("download", c["text"], 16), "Start these first",
+                        lambda: self.m.move_before([i.id for i in sel],
+                                                   next((o.id for o in self.m.ordered()
+                                                         if o.id not in {i.id for i in sel}), None)))
         m.addAction(icon("link", c["text"], 16), "Copy link",
                     lambda: QGuiApplication.clipboard().setText("\n".join(i.url for i in sel)))
         m.addSeparator()
@@ -636,11 +812,15 @@ class MainWindow(QMainWindow):
     def _apply_filter(self, *_):
         st = self.nav_status.currentItem()
         cat = self.nav_cat.currentItem()
+        qi = self.nav_queue.currentItem()
         self.proxy.set_filter(category=cat.data(Qt.UserRole) if cat else "All",
-                              status=st.data(Qt.UserRole) if st else None)
+                              status=st.data(Qt.UserRole) if st else None,
+                              queue=qi.data(Qt.UserRole) if qi else None)
         title = st.text().split("  ")[0] if st else "All downloads"
         if cat and cat.data(Qt.UserRole) != "All":
             title += f"  ·  {cat.text()}"
+        if qi and qi.data(Qt.UserRole):
+            title += f"  ·  {qi.text().split('  ')[0]}"
         self.list_title.setText(title)
 
     # ------------------------------------------------------------------ updates

@@ -30,3 +30,14 @@ class RateLimiter:
                     self._tokens -= n
                     return
                 await asyncio.sleep(min((n - self._tokens) / rate, 0.25))
+
+
+class ChainLimiter:
+    """Several limits at once (e.g. queue limit + app-wide limit): data waits for all of them."""
+
+    def __init__(self, *limiters: RateLimiter | None):
+        self.limiters = [lim for lim in limiters if lim is not None]
+
+    async def acquire(self, n: int) -> None:
+        for lim in self.limiters:
+            await lim.acquire(n)
