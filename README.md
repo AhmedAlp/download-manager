@@ -34,6 +34,11 @@ A fast, reliable personal download manager.
 - **Subtitles, chapters and cover image** for YouTube and other sites (subtitle language picker in the approve popup).
 - **Auto-update** of Barq and of YouTube support (yt-dlp).
 - **Languages:** English, Arabic (right-to-left) and Turkish (Settings > General > Language).
+- **Page grabber:** "Grab images and videos on this page" (extension popup or right-click) opens a gallery of everything on the page; tick what you want and download it into one folder.
+- **Whole playlists and channels:** each video becomes its own download in a folder named after the playlist.
+- **Virus check and checksums:** finished files are scanned with Microsoft Defender; right-click > Check file shows MD5/SHA-1/SHA-256 and compares with the website's value.
+- **Signed-in sites:** downloads from the extension carry your browser session, including video sites.
+- **When done:** sleep or shut down from the status bar, with a 60-second countdown you can cancel.
 
 Next: the browser extension (Chrome, Brave, Edge, Firefox) and a Windows installer.
 

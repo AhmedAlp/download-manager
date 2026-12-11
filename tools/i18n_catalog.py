@@ -46,6 +46,8 @@ EXTRA = [
     "The new link doesn't work either (HTTP {code})", "That download is still running",
     "This site isn't supported and no video was found on the page. "
     "Play the video in your browser, then use the Barq button on it.",
+    "Threat found by Microsoft Defender ({detail})", "Threat found by Microsoft Defender",
+    "Scanning for viruses…", "No threats found", "Everything", "Videos", "Audio",
 ]
 
 

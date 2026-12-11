@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import threading
 from dataclasses import dataclass, field
@@ -56,6 +57,7 @@ class MediaInfo:
     subtitles: dict = field(default_factory=dict)  # lang code -> display name (made by people)
     auto_subtitles: dict = field(default_factory=dict)  # lang code -> display name (auto-generated)
     chapters: int = 0
+    items: list = field(default_factory=list)  # playlist: [(url, title), ...]
 
 
 def _sub_names(subs: dict | None) -> dict:
@@ -87,6 +89,25 @@ def _base_opts() -> dict:
     return opts
 
 
+def cookie_file(cookies: str, url: str) -> str | None:
+    """Write the browser's cookies for this site (sent by the Barq extension) as a cookies.txt
+    file yt-dlp can read, so videos behind a sign-in download like they play in the browser."""
+    import tempfile
+    host = urlsplit(url).hostname or ""
+    pairs = [c.strip().split("=", 1) for c in (cookies or "").split(";") if "=" in c]
+    if not host or not pairs:
+        return None
+    parts = host.split(".")
+    domain = "." + ".".join(parts[-2:]) if len(parts) >= 2 else host  # whole site, e.g. .youtube.com
+    lines = ["# Netscape HTTP Cookie File"]
+    for name, value in pairs:
+        lines.append("\t".join([domain, "TRUE", "/", "TRUE", "2147483647", name.strip(), value.strip()]))
+    fd, path = tempfile.mkstemp(prefix="barq-cookies-", suffix=".txt")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    return path
+
+
 def _unsupported(e: Exception) -> bool:
     return "unsupported url" in str(e).lower()
 
@@ -95,18 +116,22 @@ def _clean(e: Exception) -> str:
     return re.sub(r"^(ERROR:\s*)+", "", str(e)).strip()
 
 
-def _scrape(url: str, referer: str | None = None):
+def _scrape(url: str, referer: str | None = None, cookies: str | None = None):
     from .scrape import find_media
     try:
-        return find_media(url, referer)
+        return find_media(url, referer, cookies or None)
     except Exception:  # noqa: BLE001 - a failed look just means "nothing found"
         return None
 
 
-async def fetch_info(url: str) -> MediaInfo:
+async def fetch_info(url: str, cookies: str = "") -> MediaInfo:
     """Get title and available qualities without downloading (for the UI's quality picker)."""
+    jar = cookie_file(cookies, url)
+
     def work(u=url, headers=None):
         opts = {**_base_opts(), "extract_flat": "in_playlist"}
+        if jar:
+            opts["cookiefile"] = jar
         if headers:
             opts["http_headers"] = headers
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -116,7 +141,7 @@ async def fetch_info(url: str) -> MediaInfo:
     except YtDownloadError as e:
         if not _unsupported(e):
             raise SiteError(_clean(e)) from e
-        found = await asyncio.to_thread(_scrape, url)
+        found = await asyncio.to_thread(_scrape, url, None, cookies)
         if not found:
             raise SiteError(NOT_SUPPORTED) from e
         try:
@@ -127,7 +152,18 @@ async def fetch_info(url: str) -> MediaInfo:
             info["title"] = found.title
         info["extractor_key"] = urlsplit(url).netloc.removeprefix("www.")
     if info.get("_type") == "playlist":
-        return MediaInfo(info.get("title") or "Playlist", None, None, [], True, len(info.get("entries") or []))
+        entries = list(info.get("entries") or [])
+        # A YouTube channel lists its tabs (Videos, Shorts, Live): open the Videos tab.
+        tabs = [e for e in entries if e.get("_type") in ("url", "playlist") and
+                re.search(r"/(videos|shorts|streams)/?$", e.get("url") or "")]
+        if tabs and len(tabs) == len(entries):
+            tab = next((t for t in tabs if t["url"].rstrip("/").endswith("/videos")), tabs[0])
+            sub = await asyncio.to_thread(work, tab["url"])
+            entries = list(sub.get("entries") or [])
+        items = [(e.get("url") or e.get("webpage_url"), e.get("title") or "")
+                 for e in entries if e.get("url") or e.get("webpage_url")]
+        return MediaInfo(info.get("title") or "Playlist", None, None, [], True, len(items),
+                         site=info.get("extractor_key") or "", items=items)
     formats = info.get("formats") or [info]
     heights = sorted({f["height"] for f in formats if f.get("height") and f.get("vcodec") != "none"}, reverse=True)
     return MediaInfo(info.get("title") or "video", info.get("duration"), info.get("thumbnail"), heights,
@@ -214,6 +250,7 @@ class SiteDownloader:
         cookies_from_browser: str | None = None,
         referer: str | None = None,
         filename: str | None = None,
+        cookies: str = "",
     ):
         if yt_dlp is None:
             raise SiteError("yt-dlp is not installed")
@@ -231,6 +268,7 @@ class SiteDownloader:
         self.on_progress = on_progress
         self.cookies_from_browser = cookies_from_browser
         self.referer = referer
+        self.cookies = cookies  # "a=1; b=2" from the browser extension (signed-in sites)
         self.filename = filename  # optional title for the saved file (streams have no title)
         self.status = Status.QUEUED
         self.files: list[Path] = []
@@ -296,6 +334,10 @@ class SiteDownloader:
             opts["outtmpl"] = str(self.dest_dir / (stem.replace("%", "%%") + ".%(ext)s"))
         if self.cookies_from_browser:
             opts["cookiesfrombrowser"] = (self.cookies_from_browser,)
+        elif self.cookies:
+            jar = cookie_file(self.cookies, self.url)
+            if jar:
+                opts["cookiefile"] = jar
         opts["postprocessors"] = postprocessors(self.audio_only, self.audio_format, bool(self.sub_langs),
                                                 self.embed_chapters, self.embed_cover)
         if not self.audio_only:
@@ -323,7 +365,7 @@ class SiteDownloader:
                 if self._pause.is_set() or not _unsupported(e):
                     raise
                 # A site yt-dlp doesn't know: look for the video file on the page itself.
-                found = await asyncio.to_thread(_scrape, self.url, self.referer)
+                found = await asyncio.to_thread(_scrape, self.url, self.referer, self.cookies)
                 if not found:
                     raise SiteError(NOT_SUPPORTED) from e
                 self.url, self.referer = found.url, found.referer

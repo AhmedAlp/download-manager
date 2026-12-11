@@ -165,6 +165,11 @@ class AddDialog(QDialog):
         self.playlist = QCheckBox(tr("Download the whole playlist"))
         self.playlist.setVisible(False)
         qv.addWidget(self.playlist)
+        self.separate = QCheckBox(tr("Add each video as its own download (see, pause and reorder each one)"))
+        self.separate.setChecked(True)
+        self.separate.setVisible(False)
+        self.playlist.toggled.connect(lambda on: self.separate.setVisible(on and self.playlist.isVisible()))
+        qv.addWidget(self.separate)
         # Extras (video sites): subtitles, chapters, cover image
         self.extras = QWidget()
         xl = QHBoxLayout(self.extras)
@@ -454,6 +459,7 @@ class AddDialog(QDialog):
                 self.sub.setText(tr("Playlist · {entries} videos", entries=res.entries))
                 self.playlist.setVisible(True)
                 self.playlist.setChecked(True)
+                self.separate.setVisible(bool(res.items))
                 self._show_qualities([], {})
                 self._set_status(tr("Ready"), "ok")
                 return
@@ -467,7 +473,7 @@ class AddDialog(QDialog):
             self._set_status(tr("Ready: pick a quality and press Download now"), "ok")
             if res.thumbnail:
                 self._load_thumbnail(res.thumbnail)
-        self._bridges.append(run_bg(lambda: fetch_info(url), show))
+        self._bridges.append(run_bg(lambda: fetch_info(url, self.cookies), show))
 
     def _lookup_file(self, url: str):
         from ..core.settings import category_for
@@ -580,8 +586,23 @@ class AddDialog(QDialog):
                         playlist=self.playlist.isVisible() and self.playlist.isChecked(),
                         sub_langs=self.subs.currentData(), cover=self.cover.isChecked(),
                         chapters=self.chapters.isChecked() if self.chapters.isEnabled() else None)
+            info = getattr(self, "_info", None)
+            if opts["playlist"] and self.separate.isVisible() and self.separate.isChecked() and info and info.items:
+                self._add_each(info, start, opts)
+                self.accept()
+                return
         self.m.add(url, start=start, **opts)
         self.accept()
+
+    def _add_each(self, info, start: bool, opts: dict):
+        """A playlist or channel as one download per video, in a folder named after it."""
+        import os
+        from ..engine.naming import sanitize
+        base = opts["dest_dir"] or self.m.settings.folder_for("x.mp3" if opts["audio_only"] else "x.mp4")
+        folder = os.path.join(base, sanitize(info.title) or "Playlist")
+        opts = {**opts, "playlist": False, "dest_dir": folder}
+        for n, (u, title) in enumerate(info.items, 1):
+            self.m.add(u, start=start, **{**opts, "filename": f"{n:03d} - {title}" if title else ""})
 
 
 class HistoryDialog(QDialog):
@@ -780,6 +801,9 @@ class SettingsDialog(QDialog):
         self.clip = QCheckBox(tr("Offer to download links I copy"))
         self.clip.setChecked(settings.watch_clipboard)
         f.addRow("", self.clip)
+        self.scan = QCheckBox(tr("Check finished downloads for viruses with Microsoft Defender"))
+        self.scan.setChecked(settings.scan_downloads)
+        f.addRow("", self.scan)
         self.notify = QCheckBox(tr("Show a notification when a download finishes"))
         self.notify.setChecked(settings.notify_on_complete)
         f.addRow("", self.notify)
@@ -956,6 +980,7 @@ class SettingsDialog(QDialog):
             QMessageBox.information(self, tr("Language"), tr("Restart Barq to switch the language."))
         s.watch_clipboard = self.clip.isChecked()
         s.notify_on_complete = self.notify.isChecked()
+        s.scan_downloads = self.scan.isChecked()
         s.minimize_to_tray = self.tray.isChecked()
         s.start_with_windows = self.autostart.isChecked()
         s.connections = self.conns.value()
@@ -1189,3 +1214,115 @@ class RefreshLinkDialog(QDialog):
             else:
                 self.accept()
         self._bridges.append(run_bg(lambda: _wait(fut), done))
+
+
+class PowerCountdown(QDialog):
+    """Everything finished: sleep or shut down after a countdown the person can cancel."""
+
+    def __init__(self, action: str, parent=None, seconds: int = 60):
+        super().__init__(parent)
+        self.setWindowTitle(tr("Downloads finished"))
+        self.setWindowFlag(Qt.WindowStaysOnTopHint)
+        self.action, self.left = action, seconds
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(24, 22, 24, 20)
+        lay.setSpacing(12)
+        lay.addWidget(QLabel(tr("All downloads are finished."), objectName="Big"))
+        self.msg = QLabel()
+        lay.addWidget(self.msg)
+        row = QHBoxLayout()
+        row.addStretch()
+        cancel = QPushButton(tr("Cancel"))
+        cancel.clicked.connect(self.reject)
+        now = QPushButton(tr("Shut down now") if action == "shutdown" else tr("Sleep now"), objectName="Primary")
+        now.clicked.connect(self.accept)
+        row.addWidget(cancel)
+        row.addWidget(now)
+        lay.addLayout(row)
+        cancel.setFocus()
+        self._tick()
+        self._timer = QTimer(self, interval=1000, timeout=self._tick)
+        self._timer.start()
+
+    def _tick(self):
+        if self.left <= 0:
+            self._timer.stop()
+            self.accept()
+            return
+        text = (tr("The computer shuts down in {n} seconds.", n=self.left) if self.action == "shutdown"
+                else tr("The computer goes to sleep in {n} seconds.", n=self.left))
+        self.msg.setText(text)
+        self.left -= 1
+
+
+class ChecksumDialog(QDialog):
+    """MD5 / SHA-1 / SHA-256 of a finished file, and a check against the value the website gives."""
+
+    def __init__(self, path: str, expected: str = "", parent=None):
+        super().__init__(parent)
+        from PySide6.QtGui import QGuiApplication
+        self.setWindowTitle(tr("Check file"))
+        self.setMinimumWidth(640)
+        self.path = path
+        self._hashes: dict = {}
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(10)
+        lay.addWidget(QLabel(Path(path).name, objectName="Big"))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(10)
+        self.fields = {}
+        for row, (key, label) in enumerate((("md5", "MD5"), ("sha1", "SHA-1"), ("sha256", "SHA-256"))):
+            grid.addWidget(QLabel(label), row, 0)
+            e = QLineEdit(tr("Calculating…"))
+            e.setReadOnly(True)
+            grid.addWidget(e, row, 1)
+            b = QPushButton(tr("Copy"))
+            b.clicked.connect(lambda _=False, e=e: QGuiApplication.clipboard().setText(e.text()))
+            grid.addWidget(b, row, 2)
+            self.fields[key] = e
+        lay.addLayout(grid)
+        lay.addWidget(QLabel(tr("Paste the checksum from the website to compare:")))
+        self.expected = QLineEdit(expected)
+        self.expected.setPlaceholderText(tr("e.g. 3a7bd3e2360a3d… or sha256:3a7bd3e2…"))
+        self.expected.textChanged.connect(self._compare)
+        lay.addWidget(self.expected)
+        self.result = QLabel("")
+        lay.addWidget(self.result)
+        row = QHBoxLayout()
+        row.addStretch()
+        close = QPushButton(tr("Close"))
+        close.clicked.connect(self.accept)
+        row.addWidget(close)
+        lay.addLayout(row)
+
+        async def work():
+            from ..postprocess.scan import hashes
+            return await asyncio.to_thread(hashes, path)
+        self._bridge = run_bg(work, self._show)
+
+    def _show(self, res):
+        if isinstance(res, Exception):
+            for e in self.fields.values():
+                e.setText("")
+            self.result.setText(tr("Couldn't read the file: {error}", error=res))
+            return
+        self._hashes = res
+        for k, e in self.fields.items():
+            e.setText(res[k])
+        self._compare()
+
+    def _compare(self):
+        from ..postprocess.scan import matches
+        if not self._hashes:
+            return
+        ok = matches(self.expected.text(), self._hashes)
+        if ok is None:
+            self.result.setText("")
+        elif ok:
+            self.result.setText("✔ " + tr("Match: the file is exactly the one the website published."))
+            self.result.setStyleSheet("color: #3ecf8e; font-weight: 600;")
+        else:
+            self.result.setText("✖ " + tr("No match: the file is different (damaged or changed)."))
+            self.result.setStyleSheet("color: #ff5d6c; font-weight: 600;")
+

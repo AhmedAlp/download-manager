@@ -224,7 +224,9 @@ class CardDelegate(QStyledItemDelegate):
                      tr_dynamic(it.note) if it.kind == "torrent" and it.active_conns <= 1 else ""]
         elif it.status == "completed":
             parts = [fmt.size(it.size), fmt.when(it.completed_at),
-                     tr_dynamic(it.note) if it.note.startswith(("Video fixed", "Converted from")) else ""]
+                     tr_dynamic(it.note) if it.note.startswith(("Video fixed", "Converted from", "Threat found",
+                                                                "Scanning for viruses")) else "",
+                     ("✓ " + tr("No threats found")) if getattr(it, "scan", "") == "clean" else ""]
         elif it.status == "failed" and it.link_expired:
             parts = [tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
                      if it.size > 0 else "", tr("Link expired: press ▶ to continue with a new link")]

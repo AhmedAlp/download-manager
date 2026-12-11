@@ -44,6 +44,14 @@ $("send-page").addEventListener("click", async () => {
   if (ok) setTimeout(() => window.close(), 700);
 });
 
+$("grab").addEventListener("click", async () => {
+  const tab = await currentTab();
+  msg("Looking for images and videos…");
+  const { ok, count } = await api.runtime.sendMessage({ type: "grab", tabId: tab.id });
+  msg(ok ? `Found ${count}. Pick the ones you want in Barq.` : count === 0 ? "No images or videos found on this page." : "Couldn't reach Barq. Is it running?");
+  if (ok) setTimeout(() => window.close(), 900);
+});
+
 $("send-links").addEventListener("click", async () => {
   const tab = await currentTab();
   const { ok, count } = await api.runtime.sendMessage({ type: "allLinks", tabId: tab.id, referer: tab.url });

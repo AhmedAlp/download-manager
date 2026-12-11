@@ -56,6 +56,7 @@ class MainWindow(QMainWindow):
         manager.listeners.append(lambda kind, it: self.events.event.emit(kind, it))
         self.events.browser_add.connect(self._on_browser_add)
         manager.start_browser_bridge(self.events.browser_add.emit)
+        manager.ui_handles_power = True  # ask with a countdown before sleep / shut down
 
         self._build()
         self.apply_theme()
@@ -363,8 +364,21 @@ class MainWindow(QMainWindow):
                            ("10 MB/s", 10 * 1024**2)):
             menu.addAction(tr(label), lambda b=bps: self._set_global_limit(b))
         self.sb_limit.setMenu(menu)
+        # When everything finishes: nothing / sleep / shut down (also in Settings).
+        self.sb_done = QToolButton()
+        self.sb_done.setPopupMode(QToolButton.InstantPopup)
+        self.sb_done.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        dm = QMenu(self.sb_done)
+        for label, val in (("Do nothing", "nothing"), ("Sleep", "sleep"), ("Shut down", "shutdown")):
+            a = dm.addAction(tr(label), lambda v=val: self._set_when_done(v))
+            a.setCheckable(True)
+            a.setData(val)
+        dm.aboutToShow.connect(lambda: [a.setChecked(a.data() == self.s.when_queue_done) for a in dm.actions()])
+        self.sb_done.setMenu(dm)
+        self._update_done_label()
         sb.addWidget(self.sb_active)
         sb.addPermanentWidget(self.sb_speed)
+        sb.addPermanentWidget(self.sb_done)
         sb.addPermanentWidget(self.sb_limit)
 
     def _build_tray(self):
@@ -397,6 +411,7 @@ class MainWindow(QMainWindow):
         self.theme_btn.setIcon(icon("sun" if t == "dark" else "moon", c["text"]))
         self.settings_btn.setIcon(icon("settings", c["text"]))
         self.sb_limit.setIcon(icon("gauge", c["muted"], 16))
+        self.sb_done.setIcon(icon("clock", c["muted"], 16))
         self.add_queue_btn.setIcon(icon("plus", c["muted"], 14))
         self.drop_line.setStyleSheet(f"background:{c['accent']}; border-radius:1px;")
         for lw in (self.nav_status, self.nav_cat, self.nav_queue):
@@ -669,6 +684,24 @@ class MainWindow(QMainWindow):
             m.addAction(icon("trash", c["err"], 16), tr("Delete queue (downloads go to Main queue)"), delete)
         m.exec(self.nav_queue.viewport().mapToGlobal(pos))
 
+    def _set_when_done(self, val: str):
+        self.s.when_queue_done = val
+        self.s.save()
+        self._update_done_label()
+
+    def _update_done_label(self):
+        label = {"sleep": "Sleep", "shutdown": "Shut down"}.get(self.s.when_queue_done, "Do nothing")
+        self.sb_done.setText(" " + tr("When done: {action}", action=tr(label)))
+
+    def _queue_done(self):
+        action = self.s.when_queue_done
+        if action not in ("sleep", "shutdown"):
+            return
+        from .dialogs import PowerCountdown
+        dlg = PowerCountdown(action, self)
+        if dlg.exec():
+            self.m.power_action(action)
+
     def _update_limit_label(self):
         lim = self.s.global_speed_limit
         self.sb_limit.setText(" " + tr("Limit: {speed}", speed=fmt.speed(lim) if lim else tr('Unlimited')))
@@ -819,6 +852,12 @@ class MainWindow(QMainWindow):
                         lambda: self.refresh_link(it))
         m.addAction(icon("refresh", c["text"], 16), tr("Download again"),
                     lambda: [self.m.redownload(i.id) for i in sel])
+        if it.status == "completed" and it.dest and os.path.isfile(it.dest):
+            from .dialogs import ChecksumDialog
+            m.addAction(icon("check", c["text"], 16), tr("Check file (checksum)…"),
+                        lambda: ChecksumDialog(it.dest, it.checksum or "", self).exec())
+        if it.status == "completed" and it.dest and sys.platform == "win32":
+            m.addAction(icon("alert", c["text"], 16), tr("Scan for viruses"), lambda: self.m.scan_file(it.id))
         if it.status == "completed" and it.category == "Video":
             m.addAction(icon("wand", c["text"], 16), tr("Fix video seeking"), lambda: self.m.fix_video_file(it.id))
         if it.status == "completed" and it.category in ("Video", "Music") and it.dest:
@@ -971,6 +1010,13 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------ engine events
     def _on_event(self, kind: str, it: Item):
+        if kind == "queue_done":
+            QTimer.singleShot(0, self._queue_done)
+            return
+        if kind == "threat" and self.tray.isVisible():
+            self.tray.showMessage(tr("Threat found in a download"),
+                                  f"{it.filename}\n{tr_dynamic(it.note)}", QSystemTrayIcon.Critical, 10000)
+            return
         if kind == "completed" and self.s.notify_on_complete and self.tray.isVisible():
             self.tray.showMessage(tr("Download complete"), it.filename, QSystemTrayIcon.Information, 4000)
         elif kind == "failed" and self.tray.isVisible():
@@ -981,6 +1027,14 @@ class MainWindow(QMainWindow):
         urls = data.get("urls", [])
         referer = data.get("referer", "") or ""
         cookies = data.get("cookies", "") or ""
+        if data.get("kind") == "grab":
+            from .grab import GrabDialog
+            dlg = GrabDialog(self.m, data.get("items") or [{"url": u, "type": "image"} for u in urls],
+                             data.get("title", "") or "", referer, self)
+            dlg.setAttribute(Qt.WA_DeleteOnClose)
+            self._popups = [d for d in getattr(self, "_popups", []) if _alive(d)] + [dlg]
+            bring_to_front(dlg)
+            return
         kind = data.get("kind") if data.get("kind") in ("site", "direct") else None
         if data.get("silent"):
             added = [self.m.add(u, referer=referer, cookies=cookies, kind=kind,
@@ -1003,23 +1057,39 @@ class MainWindow(QMainWindow):
         if not self.s.watch_clipboard or text == self._last_clip:
             return
         self._last_clip = text
+        if self.isActiveWindow():
+            return  # copying inside Barq (or about to paste here): no offer needed
         urls = extract_urls(text)
-        if len(urls) != 1 or text.strip() != urls[0]:
+        if not urls:
             return
-        url = urls[0]
         from ..sites import is_supported_site
-        downloadable = is_supported_site(url) or Path(url.split("?")[0]).suffix.lower() in {
-            ".zip", ".rar", ".7z", ".exe", ".msi", ".iso", ".mp4", ".mkv", ".mp3", ".pdf", ".apk",
-            ".avi", ".mov", ".webm", ".m4a", ".flac", ".tar", ".gz", ".dmg", ".docx", ".xlsx", ".pptx"}
-        if downloadable and not self.isActiveWindow():
-            self._clip_url = url
-            self.tray.showMessage(tr("Link copied"), tr("Click to download:") + "\n" + url[:100],
-                                  QSystemTrayIcon.Information, 5000)
-            try:
-                self.tray.messageClicked.disconnect()
-            except (RuntimeError, TypeError):
-                pass
-            self.tray.messageClicked.connect(lambda: self.add_download(self._clip_url))
+        from ..sites.torrent import is_torrent
+        exts = {".zip", ".rar", ".7z", ".exe", ".msi", ".iso", ".mp4", ".mkv", ".mp3", ".pdf", ".apk",
+                ".avi", ".mov", ".webm", ".m4a", ".flac", ".tar", ".gz", ".dmg", ".docx", ".xlsx", ".pptx",
+                ".torrent", ".jpg", ".jpeg", ".png", ".gif", ".webp", ".wav", ".ogg", ".epub", ".m3u8"}
+
+        def downloadable(u):
+            return is_torrent(u) or is_supported_site(u) or Path(u.split("?")[0]).suffix.lower() in exts
+        good = [u for u in urls if downloadable(u)]
+        if not good or (len(urls) == 1 and text.strip() != urls[0]):
+            return  # a link inside other text (an email, a chat) isn't an ask to download
+        if not hasattr(self, "_toast"):
+            from .toast import Toast
+            self._toast = Toast(self.s.theme)
+            self._toast.accepted.connect(self._clip_accept)
+        self._clip_urls = good
+        if len(good) == 1:
+            self._toast.offer(tr("Link copied"), good[0], tr("Download"))
+        else:
+            self._toast.offer(tr("{n} links copied", n=len(good)), good[0], tr("Review and download"))
+
+    def _clip_accept(self):
+        urls = getattr(self, "_clip_urls", [])
+        if len(urls) == 1:
+            self.add_download(urls[0])
+        elif urls:
+            self.show_normal()
+            self.batch_add("\n".join(urls))
 
     # ------------------------------------------------------------ drag and drop
     def dragEnterEvent(self, e):

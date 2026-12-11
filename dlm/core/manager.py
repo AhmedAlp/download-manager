@@ -45,6 +45,7 @@ class Item:
     max_height: int = -1  # sites: -1 = use settings, 0 = best
     audio_only: bool = False
     playlist: bool = False
+    scan: str = ""  # "" not scanned | clean | threat (Microsoft Defender)
     referer: str = ""
     cookies: str = ""
     checksum: str = ""
@@ -612,7 +613,7 @@ class DownloadManager:
                                                         s.global_speed_limit) if x), default=None),
                            on_progress=self._progress_cb(it),
                            cookies_from_browser=s.cookies_from_browser or None,
-                           referer=it.referer or None,
+                           referer=it.referer or None, cookies=it.cookies or "",
                            filename=it.filename if it.filename and it.filename != FETCHING else None,
                            sub_langs=[x.strip() for x in (s.subtitle_langs if it.sub_langs is None
                                                           else it.sub_langs).split(",") if x.strip()],
@@ -686,13 +687,50 @@ class DownloadManager:
         except OSError:
             pass
         self._emit("completed", it)
+        if self.settings.scan_downloads and it.dest and sys.platform == "win32":
+            asyncio.ensure_future(self._scan(it))
+
+    def scan_file(self, item_id: str) -> None:
+        it = self.items.get(item_id)
+        if it and it.dest:
+            it.note = "Scanning for viruses…"
+            self._emit("updated", it)
+            asyncio.run_coroutine_threadsafe(self._scan(it, manual=True), self._loop)
+
+    async def _scan(self, it: Item, manual: bool = False) -> None:
+        from ..postprocess.scan import CLEAN, THREAT, scan
+        if not os.path.exists(it.dest):
+            return
+        res = await asyncio.to_thread(scan, it.dest)
+        if manual and it.note == "Scanning for viruses…":
+            it.note = ""
+        if res.status == CLEAN:
+            it.scan = "clean"
+            if manual:
+                it.note = "No threats found"
+        elif res.status == THREAT:
+            it.scan = "threat"
+            it.note = f"Threat found by Microsoft Defender ({res.detail})" if res.detail \
+                else "Threat found by Microsoft Defender"
+            self._emit("threat", it)
+        self._dirty = True
+        self._emit("updated", it)
 
     def _when_queue_done(self) -> None:
+        if getattr(self, "ui_handles_power", False):
+            return  # the window shows a countdown with Cancel, then calls power_action()
         action = self.settings.when_queue_done
-        if sys.platform != "win32" or action == "nothing":
-            return
-        if action == "shutdown":
+        if action == "shutdown" and sys.platform == "win32":
             subprocess.Popen(["shutdown", "/s", "/t", "60", "/c", "Barq: downloads finished"])
+        elif action == "sleep":
+            self.power_action("sleep")
+
+    def power_action(self, action: str) -> None:
+        if sys.platform != "win32":
+            return
+        self._save()
+        if action == "shutdown":
+            subprocess.Popen(["shutdown", "/s", "/t", "5", "/c", "Barq: downloads finished"])
         elif action == "sleep":
             subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
 

@@ -50,6 +50,8 @@ async function sendToApp(payload) {
     kind: payload.kind || "",
     cookies: urls.length === 1 ? await cookieHeader(urls[0]) : "",
   };
+  if (payload.items) body.items = payload.items;   // page grabber: type, size and preview per link
+  if (payload.title) body.title = payload.title;
   try {
     const r = await fetch(`http://127.0.0.1:${s.port}/add`, {
       method: "POST",
@@ -113,6 +115,7 @@ function createMenus() {
     api.contextMenus.create({ id: "dlm-media", title: "Download this video/audio with Barq", contexts: ["video", "audio"] });
     api.contextMenus.create({ id: "dlm-page", title: "Download video on this page with Barq", contexts: ["page", "frame"] });
     api.contextMenus.create({ id: "dlm-all", title: "Download all links on this page with Barq…", contexts: ["page"] });
+    api.contextMenus.create({ id: "dlm-grab", title: "Grab images and videos on this page with Barq…", contexts: ["page", "image", "video"] });
   });
 }
 api.runtime.onInstalled.addListener(createMenus);
@@ -126,6 +129,82 @@ async function allLinks(tabId) {
   return res?.result ?? [];
 }
 
+// ---------------------------------------------------------------- page grabber
+// Every image, video and audio file on the page (and in its frames), plus streams seen on the
+// network, so Barq can show them as a gallery to tick and download.
+function collectMedia() {
+  const out = [];
+  const seen = new Set();
+  const IMG = /\.(jpe?g|png|gif|webp|avif|bmp|svg|tiff?)(?:$|[?#])/i;
+  const VID = /\.(mp4|m4v|webm|mkv|mov|avi|flv|wmv|m3u8|mpd)(?:$|[?#])/i;
+  const AUD = /\.(mp3|m4a|aac|ogg|opus|flac|wav)(?:$|[?#])/i;
+  const abs = (u) => { try { return new URL(u, location.href).href; } catch { return ""; } };
+  const add = (url, type, w = 0, h = 0, thumb = "") => {
+    url = abs(url);
+    if (!/^https?:/i.test(url) || seen.has(url)) return;
+    seen.add(url);
+    out.push({ url, type, w: Math.round(w), h: Math.round(h), thumb: thumb ? abs(thumb) : "" });
+  };
+  const biggest = (srcset) => {
+    let best = "", bw = 0;
+    for (const part of (srcset || "").split(",")) {
+      const [u, d] = part.trim().split(/\s+/);
+      const n = parseFloat(d) || 1;
+      if (u && n >= bw) { best = u; bw = n; }
+    }
+    return best;
+  };
+  for (const img of document.images) {
+    const src = biggest(img.srcset) || img.currentSrc || img.src;
+    if (img.naturalWidth && img.naturalWidth < 40 && img.naturalHeight < 40) continue; // icons, pixels
+    add(src, "image", img.naturalWidth, img.naturalHeight);
+  }
+  for (const s of document.querySelectorAll("picture source[srcset]")) add(biggest(s.srcset), "image");
+  for (const v of document.querySelectorAll("video")) {
+    const src = v.currentSrc || v.src || v.querySelector("source[src]")?.src;
+    if (src && !src.startsWith("blob:")) add(src, "video", v.videoWidth, v.videoHeight, v.poster);
+    else if (v.poster) add(v.poster, "image");
+  }
+  for (const a of document.querySelectorAll("audio")) {
+    const src = a.currentSrc || a.src || a.querySelector("source[src]")?.src;
+    if (src) add(src, "audio");
+  }
+  for (const a of document.querySelectorAll("a[href]")) {
+    if (IMG.test(a.href)) add(a.href, "image");
+    else if (VID.test(a.href)) add(a.href, "video");
+    else if (AUD.test(a.href)) add(a.href, "audio");
+  }
+  for (const m of document.querySelectorAll('meta[property="og:image"], meta[property="og:video"], meta[property="og:video:url"]')) {
+    add(m.content, m.getAttribute("property").includes("video") ? "video" : "image");
+  }
+  for (const el of document.querySelectorAll("[style*='background']")) {
+    const m = /url\(["']?([^"')]+)["']?\)/.exec(el.style.backgroundImage || "");
+    if (m) add(m[1], "image", el.clientWidth, el.clientHeight);
+  }
+  return { items: out.slice(0, 600), title: document.title || location.hostname };
+}
+
+async function grabPage(tab) {
+  let items = [];
+  let title = tab.title || "";
+  try {
+    const res = await api.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, func: collectMedia });
+    for (const r of res || []) {
+      if (!r?.result) continue;
+      items.push(...r.result.items);
+      if (r.frameId === 0 && r.result.title) title = r.result.title;
+    }
+  } catch {}
+  for (const m of await getMedia(tab.id)) {
+    items.push({ url: m.url, type: /stream/i.test(m.kind) ? "stream" : m.kind === "Audio" ? "audio" : "video", size: m.size, w: 0, h: 0, thumb: "" });
+  }
+  const seen = new Set();
+  items = items.filter((i) => !seen.has(i.url) && seen.add(i.url)).slice(0, 500);
+  if (!items.length) return { ok: false, count: 0 };
+  const ok = await sendToApp({ urls: items.map((i) => i.url), items, title, referer: tab.url, kind: "grab", silent: false });
+  return { ok, count: items.length };
+}
+
 async function handleMenu(info, tab) {
   let ok = false;
   const referer = info.pageUrl || tab?.url || "";
@@ -135,7 +214,10 @@ async function handleMenu(info, tab) {
     const src = info.srcUrl && /^https?:/i.test(info.srcUrl) ? info.srcUrl : info.pageUrl;
     ok = await sendToApp({ url: src, referer, kind: src === info.pageUrl ? "site" : "" });
   } else if (info.menuItemId === "dlm-page") ok = await sendToApp({ url: info.frameUrl || info.pageUrl, referer: "", kind: "site" });
-  else if (info.menuItemId === "dlm-all" && tab?.id != null) {
+  else if (info.menuItemId === "dlm-grab" && tab?.id != null) {
+    const r = await grabPage(tab);
+    ok = r.ok || r.count === 0;
+  } else if (info.menuItemId === "dlm-all" && tab?.id != null) {
     const links = await allLinks(tab.id);
     if (links.length) ok = await sendToApp({ urls: links, referer, silent: false });
   }
@@ -221,7 +303,10 @@ api.runtime.onMessage.addListener((msg, _sender, reply) => {
     else if (msg.type === "media") reply({ media: await getMedia(msg.tabId ?? _sender.tab?.id) });
     else if (msg.type === "settings") reply({ settings: s });
     else if (msg.type === "send") reply({ ok: await sendToApp(msg.payload) });
-    else if (msg.type === "allLinks") {
+    else if (msg.type === "grab") {
+      const tab = await api.tabs.get(msg.tabId);
+      reply(await grabPage(tab));
+    } else if (msg.type === "allLinks") {
       const links = await allLinks(msg.tabId).catch(() => []);
       reply({ ok: links.length ? await sendToApp({ urls: links, referer: msg.referer, silent: false }) : false, count: links.length });
     }
