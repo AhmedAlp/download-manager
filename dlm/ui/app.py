@@ -3,6 +3,7 @@ browser extension) is handed to the running window."""
 from __future__ import annotations
 
 import json
+import os
 import sys
 
 from PySide6.QtCore import QByteArray, Qt
@@ -84,4 +85,10 @@ def main(argv: list[str] | None = None) -> int:
         win.show()
     for u in urls:
         win.add_download(u)
-    return app.exec()
+    code = app.exec()
+    # Everything is saved by now. End the process for sure: a leftover background thread
+    # (yt-dlp, torrents) would keep Barq.exe open and stop the updater replacing it.
+    if getattr(sys, "frozen", False):
+        sys.stdout and sys.stdout.flush()
+        os._exit(code)
+    return code

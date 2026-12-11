@@ -192,8 +192,23 @@ def download_and_install(upd: AppUpdate, token: str = "", on_progress=None) -> N
                     if on_progress:
                         on_progress(done, total)
     if sys.platform == "win32":
-        subprocess.Popen([str(dest), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS"],
-                         close_fds=True)
+        # The installer waits until Barq has fully exited, replaces it, then starts it again.
+        log = Path(tempfile.gettempdir()) / "Barq-update.log"
+        flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+        subprocess.Popen([str(dest), "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS",
+                          *install_target_args(), f"/LOG={log}"], close_fds=True, creationflags=flags)
+
+
+def install_target_args(exe: str | None = None) -> list[str]:
+    """Update the copy that is running, wherever it was installed. Without this, an update started
+    by a normal user installs a second copy in the user's folder and the old one stays in
+    Program Files (and keeps opening from the old shortcut)."""
+    import ntpath
+    import os
+    app = ntpath.dirname(exe or sys.executable)
+    machine = [os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")]
+    for_all = any(m and app.lower().startswith(m.lower().rstrip("\\") + "\\") for m in machine)
+    return ["/ALLUSERS" if for_all else "/CURRENTUSER", f"/DIR={app}"]
 
 
 def save_check_time(kind: str) -> None:

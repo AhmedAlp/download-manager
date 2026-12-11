@@ -42,3 +42,10 @@ def test_older_wheel_is_ignored(tmp_path, monkeypatch):
     r = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True,
                        cwd=os.path.dirname(os.path.dirname(__file__)))
     assert r.stdout.strip() == "None", r.stderr
+
+
+def test_update_installs_over_the_running_copy(monkeypatch):
+    from dlm.core.updater import install_target_args
+    monkeypatch.setenv("ProgramFiles", r"C:\Program Files")
+    assert install_target_args(r"C:\Program Files\Barq\Barq.exe") == ["/ALLUSERS", r"/DIR=C:\Program Files\Barq"]
+    assert install_target_args(r"C:\Users\a\AppData\Local\Programs\Barq\Barq.exe")[0] == "/CURRENTUSER"

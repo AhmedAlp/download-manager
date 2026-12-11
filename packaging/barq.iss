@@ -25,8 +25,9 @@ WizardStyle=modern
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=lowest
-PrivilegesRequiredOverridesAllowed=dialog
-CloseApplications=yes
+PrivilegesRequiredOverridesAllowed=commandline dialog
+CloseApplications=force
+RestartApplications=no
 
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
@@ -58,6 +59,34 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\Barq.exe"; Description: "Start Barq now"; Flags: nowait postinstall skipifsilent
+; Updates from inside Barq run silently: start Barq again when they finish.
+Filename: "{app}\Barq.exe"; Flags: nowait; Check: WizardSilent
+
+[Code]
+// Barq starts this installer and then quits. Wait until Barq.exe is really closed (it can take a
+// few seconds to pause downloads and save), otherwise Windows keeps the old files in place.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe: String;
+  I: Integer;
+  F: TFileStream;
+begin
+  Result := '';
+  Exe := ExpandConstant('{app}\Barq.exe');
+  for I := 1 to 120 do
+  begin
+    if not FileExists(Exe) then
+      Exit;
+    try
+      F := TFileStream.Create(Exe, fmOpenReadWrite or fmShareExclusive);
+      F.Free;
+      Exit;
+    except
+      Log('Barq.exe is still in use, waiting...');
+      Sleep(500);
+    end;
+  end;
+end;
 ; After a silent self-update, start Barq again.
 Filename: "{app}\Barq.exe"; Flags: nowait; Check: WizardSilent
 
