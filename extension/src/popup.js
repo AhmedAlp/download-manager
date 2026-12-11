@@ -9,18 +9,22 @@ async function currentTab() {
   return tab;
 }
 
-async function refresh() {
+function fill(settings) {
+  for (const k of FIELDS) {
+    const input = $(k);
+    if (input.type === "checkbox") input.checked = !!settings[k];
+    else input.value = settings[k];
+  }
+}
+
+async function refresh(fillFields = false) {
   const { status, settings } = await api.runtime.sendMessage({ type: "status" });
   const el = $("status");
   el.className = "status " + (status ? "on" : "off");
   $("status-text").textContent = status
     ? `Connected · ${status.active || 0} downloading`
     : "Barq isn't running. Start the app to catch downloads.";
-  for (const k of FIELDS) {
-    const input = $(k);
-    if (input.type === "checkbox") input.checked = !!settings[k];
-    else input.value = settings[k];
-  }
+  if (fillFields) fill(settings);
 }
 
 for (const k of FIELDS) {
@@ -29,6 +33,7 @@ for (const k of FIELDS) {
     let v = t.type === "checkbox" ? t.checked : t.type === "number" ? Number(t.value) || 0 : t.value;
     await api.storage.local.set({ [k]: v });
     if (k === "port") refresh();
+    msg("Saved.");
   });
 }
 
@@ -45,4 +50,6 @@ $("send-links").addEventListener("click", async () => {
   msg(ok ? `Sent ${count} links. Review the list in Barq before adding.` : count === 0 ? "No links found on this page." : "Couldn't reach Barq. Is it running?");
 });
 
-refresh();
+// Show the saved choices straight away (not after checking whether Barq is running), so a quick
+// click can't be undone by a late refresh.
+api.runtime.sendMessage({ type: "settings" }).then(({ settings }) => fill(settings)).then(() => refresh());

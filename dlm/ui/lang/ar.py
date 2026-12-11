@@ -338,4 +338,7 @@ STRINGS = {
     "This site isn't supported and no video was found on the page. Play the video in your browser, then use the Barq button on it.": 'هذا الموقع غير مدعوم ولم يُعثر على فيديو في الصفحة. شغّل الفيديو في المتصفح ثم استخدم زر برق عليه.',
     'Hide details (right-click a download to show them again)': 'إخفاء التفاصيل (انقر بزر الفأرة الأيمن على تنزيل لإظهارها مجددًا)',
     'Show details panel': 'إظهار لوحة التفاصيل',
+    'Download started': 'بدأ التنزيل',
+    '{n} downloads': '{n} تنزيلات',
+    'Download started: {name}': 'بدأ التنزيل: {name}',
 }

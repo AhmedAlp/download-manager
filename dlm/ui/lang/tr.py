@@ -338,4 +338,7 @@ STRINGS = {
     "This site isn't supported and no video was found on the page. Play the video in your browser, then use the Barq button on it.": 'Bu site desteklenmiyor ve sayfada video bulunamadı. Videoyu tarayıcıda oynatın, sonra üzerindeki Barq düğmesini kullanın.',
     'Hide details (right-click a download to show them again)': 'Ayrıntıları gizle (tekrar göstermek için bir indirmeye sağ tıklayın)',
     'Show details panel': 'Ayrıntılar panelini göster',
+    'Download started': 'İndirme başladı',
+    '{n} downloads': '{n} indirme',
+    'Download started: {name}': 'İndirme başladı: {name}',
 }

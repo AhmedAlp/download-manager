@@ -97,7 +97,6 @@ class MainWindow(QMainWindow):
         sv.addLayout(brand)
         sv.addWidget(QLabel(tr("DOWNLOADS"), objectName="SectionTitle"))
         self.nav_status = QListWidget(objectName="Nav")
-        self.nav_status.setFixedHeight(5 * 36)
         for label, key, ic in (("All downloads", None, "list"), ("Downloading", "active", "download"),
                                ("Completed", "completed", "check"), ("Unfinished", "unfinished", "pause"),
                                ("Failed", "failed", "alert")):
@@ -125,7 +124,8 @@ class MainWindow(QMainWindow):
         sv.addWidget(self.nav_queue)
         self._fill_queues()
         sv.addWidget(QLabel(tr("CATEGORIES"), objectName="SectionTitle"))
-        self.nav_cat = QListWidget(objectName="Nav")
+        self.nav_cat = QListWidget(objectName="NavSmall")
+        self.nav_cat.setIconSize(QSize(16, 16))
         for cat in ("All", "Video", "Music", "Documents", "Compressed", "Programs", "Images", "Other"):
             li = QListWidgetItem(tr("All types") if cat == "All" else tr(cat))
             li.setData(Qt.UserRole, cat)
@@ -394,6 +394,7 @@ class MainWindow(QMainWindow):
             for i in range(lw.count()):
                 li = lw.item(i)
                 li.setIcon(icon(li.data(Qt.UserRole + 1), c["muted"], 18))
+        QTimer.singleShot(0, self._fit_nav)
         self.model.set_theme(t)
         self.delegate.set_theme(t)
         self.segmap.set_theme(t)
@@ -576,6 +577,19 @@ class MainWindow(QMainWindow):
         self.m.move_before(moving, target)
 
     # ------------------------------------------------------------------- queues
+    def _fit_nav(self):
+        """Downloads and queues always show every row; only the category list may scroll."""
+        for lw in (self.nav_status, self.nav_queue):
+            lw.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            lw.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            lw.doItemsLayout()
+            rows = sum(max(lw.sizeHintForRow(i), 0) for i in range(lw.count()))
+            lw.setFixedHeight(rows + 2 * lw.frameWidth() + 4)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        QTimer.singleShot(0, self._fit_nav)
+
     def _fill_queues(self):
         cur = self.nav_queue.currentItem()
         cur_id = cur.data(Qt.UserRole) if cur else None
@@ -601,7 +615,7 @@ class MainWindow(QMainWindow):
                 self.nav_queue.setCurrentItem(li)
         if not self.nav_queue.currentItem():
             self.nav_queue.setCurrentRow(0)
-        self.nav_queue.setFixedHeight(self.nav_queue.count() * 36 + 4)
+        self._fit_nav()
         c = PALETTES[self.s.theme]
         for i in range(self.nav_queue.count()):
             li = self.nav_queue.item(i)
@@ -951,9 +965,13 @@ class MainWindow(QMainWindow):
         cookies = data.get("cookies", "") or ""
         kind = data.get("kind") if data.get("kind") in ("site", "direct") else None
         if data.get("silent"):
-            for u in urls:
-                self.m.add(u, referer=referer, cookies=cookies, kind=kind,
-                           filename=data.get("filename", "") if len(urls) == 1 else "")
+            added = [self.m.add(u, referer=referer, cookies=cookies, kind=kind,
+                                filename=data.get("filename", "") if len(urls) == 1 else "") for u in urls]
+            # Say so, or a download from the browser starts with no sign at all.
+            if hasattr(self, "tray") and self.tray.isVisible():
+                name = display_name(added[0]) if len(added) == 1 else tr("{n} downloads", n=len(added))
+                self.tray.showMessage(tr("Download started"), name, app_icon(), 3000)
+            self.statusBar().showMessage(tr("Download started: {name}", name=display_name(added[0])), 6000)
             return
         if len(urls) == 1:
             self.add_download(urls[0], referer=referer, cookies=cookies, filename=data.get("filename", "") or "",

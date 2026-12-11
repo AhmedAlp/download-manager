@@ -47,6 +47,10 @@ def _stylesheet(theme: str) -> str:
     QListWidget#Nav::item {{ padding: 7px 10px; border-radius: 8px; margin: 1px 4px; }}
     QListWidget#Nav::item:hover {{ background: {c['hover']}; }}
     QListWidget#Nav::item:selected {{ background: {c['sel']}; color: {c['text']}; }}
+    QListWidget#NavSmall {{ background: transparent; border: none; outline: 0; }}
+    QListWidget#NavSmall::item {{ padding: 3px 10px; border-radius: 7px; margin: 0px 4px; }}
+    QListWidget#NavSmall::item:hover {{ background: {c['hover']}; }}
+    QListWidget#NavSmall::item:selected {{ background: {c['sel']}; color: {c['text']}; }}
     QToolBar {{ background: {c['bg']}; border: none; spacing: 4px; padding: 8px 10px; }}
     QToolBar::separator {{ background: {c['border']}; width: 1px; margin: 6px 6px; }}
     QStatusBar QToolButton {{ padding: 2px 8px; color: {c['muted']}; }}

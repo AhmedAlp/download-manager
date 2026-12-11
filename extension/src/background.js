@@ -44,7 +44,9 @@ async function sendToApp(payload) {
     urls,
     referer: payload.referer || "",
     filename: payload.filename || "",
-    silent: payload.silent ?? s.silent,
+    // "Start right away" only skips the dialog for downloads caught from the browser. When you
+    // choose Barq yourself (floating button, right-click, popup), Barq asks about quality and options.
+    silent: payload.silent ?? (payload.caught ? s.silent : false),
     kind: payload.kind || "",
     cookies: urls.length === 1 ? await cookieHeader(urls[0]) : "",
   };
@@ -95,7 +97,7 @@ api.downloads.onCreated.addListener(async (item) => {
   }
   try { await api.downloads.cancel(item.id); } catch {}
   try { await api.downloads.erase({ id: item.id }); } catch {}
-  const ok = await sendToApp({ url, referer: item.referrer || "", filename: name });
+  const ok = await sendToApp({ url, referer: item.referrer || "", filename: name, caught: true });
   if (!ok) {
     // Something went wrong: give the download back to the browser.
     passThrough.add(url);
