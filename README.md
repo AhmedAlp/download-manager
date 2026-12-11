@@ -25,6 +25,15 @@ A fast, reliable personal download manager.
 - **App window:** dark and light themes, sidebar filters (Downloading, Completed, Unfinished, Failed) and categories, search, live speed and time left, a per-connection map of each download, right-click menu (open, show in folder, resume, pause, download again, fix video, per-download speed limit, copy link, delete), drag-and-drop links, Ctrl+V to paste a link, "Add many" for batch links with `[01-20]` ranges.
 - **Queue and scheduler:** how many downloads run at once, overall speed limit from the status bar, start and stop times by day, sleep or shut down when everything finishes.
 - **Tray:** keeps running in the system tray, notifies on finish or failure, offers to download links you copy, can start with Windows.
+- **Smart queues:** extra queues (e.g. "Night") with their own time window, speed limit and downloads-at-once; drag downloads in the list to choose which starts first.
+- **Torrents and magnet links** (libtorrent), with pause/resume and speed limits. The installer can make Barq open magnet links and `.torrent` files.
+- **Preview while downloading:** watch a video or listen to music before it finishes (for MP4s with the index at the end, just the index is fetched first).
+- **Expired-link repair:** when a download stops with HTTP 403/410, click download again on the page (or paste a new link) and Barq continues the same file after checking it really is the same file.
+- **Convert after download:** MP3, M4A, MP4, small for WhatsApp, smaller file, MKV.
+- **History** of everything downloaded, with a warning before downloading the same thing twice.
+- **Subtitles, chapters and cover image** for YouTube and other sites (subtitle language picker in the approve popup).
+- **Auto-update** of Barq and of YouTube support (yt-dlp).
+- **Languages:** English, Arabic (right-to-left) and Turkish (Settings > General > Language).
 
 Next: the browser extension (Chrome, Brave, Edge, Firefox) and a Windows installer.
 
