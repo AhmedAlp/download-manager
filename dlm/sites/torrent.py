@@ -48,11 +48,42 @@ def session():
             _session = lt.session({
                 "listen_interfaces": "0.0.0.0:6881,[::]:6881",
                 "enable_dht": True, "enable_lsd": True, "enable_upnp": True, "enable_natpmp": True,
-                "alert_mask": 0,
+                "alert_mask": int(lt.alert.category_t.status_notification | lt.alert.category_t.storage_notification),
                 "user_agent": "Barq/1.0 libtorrent/" + lt.__version__,
                 "peer_fingerprint": lt.generate_fingerprint("BQ", 1, 0, 0, 0),
             })
         return _session
+
+
+_events: dict[str, set] = {}  # infohash -> alert kinds seen ("saved", "removed")
+_events_lock = threading.Lock()
+
+
+def _pump_alerts() -> None:
+    """Read libtorrent's alerts once for all downloads and remember the ones we wait for."""
+    ses = session()
+    with _events_lock:
+        for a in ses.pop_alerts():
+            kind = {"save_resume_data_alert": "saved", "save_resume_data_failed_alert": "saved",
+                    "torrent_removed_alert": "removed"}.get(type(a).__name__)
+            if not kind:
+                continue
+            try:
+                ih = str(a.info_hashes.get_best()) if hasattr(a, "info_hashes") else str(a.handle.info_hashes().get_best())
+            except Exception:  # noqa: BLE001
+                continue
+            _events.setdefault(ih, set()).add(kind)
+
+
+async def _wait_event(ih: str, kind: str, timeout: float = 30) -> bool:
+    for _ in range(int(timeout * 10)):
+        _pump_alerts()
+        with _events_lock:
+            if kind in _events.get(ih, set()):
+                _events[ih].discard(kind)
+                return True
+        await asyncio.sleep(0.1)
+    return False
 
 
 class TorrentDownloader:
@@ -189,10 +220,16 @@ class TorrentDownloader:
             self.note = ""
             return self.status
         finally:
-            ih = h.info_hashes()
-            ses.remove_torrent(h)  # don't keep seeding after the download (files stay)
+            ih = str(h.info_hashes().get_best())
+            with _events_lock:
+                _events.pop(ih, None)
+            # Make sure every piece is written to the files before saying "done" (on Windows the
+            # disk writes can trail behind), then stop sharing; the files stay.
+            try:
+                h.save_resume_data(lt.save_resume_flags_t.flush_disk_cache)
+                await _wait_event(ih, "saved")
+            except Exception:  # noqa: BLE001
+                pass
+            ses.remove_torrent(h)
             self._handle = None
-            for _ in range(100):  # wait until libtorrent has closed the files
-                if not ses.find_torrent(ih.get_best()).is_valid():
-                    break
-                await asyncio.sleep(0.1)
+            await _wait_event(ih, "removed")

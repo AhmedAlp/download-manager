@@ -7,6 +7,11 @@ lt = pytest.importorskip("libtorrent")
 from dlm.sites.torrent import TorrentDownloader, is_torrent, magnet_name  # noqa: E402
 
 
+def _same(a, b) -> bool:
+    import hashlib
+    return hashlib.sha256(a.read_bytes()).digest() == hashlib.sha256(b.read_bytes()).digest()
+
+
 def test_detect():
     assert is_torrent("magnet:?xt=urn:btih:abc&dn=Ubuntu%2024.04")
     assert is_torrent("https://example.com/file.torrent?x=1")
@@ -48,8 +53,8 @@ async def test_download_torrent_file(seeder, tmp_path):
     status = await asyncio.wait_for(d.run(), 60)
     assert status.value == "completed"
     assert d.files == [tmp_path / "dl" / "My Pack"]
-    assert (tmp_path / "dl" / "My Pack" / "a.bin").read_bytes() == (src / "a.bin").read_bytes()
-    assert (tmp_path / "dl" / "My Pack" / "b.txt").read_bytes() == (src / "b.txt").read_bytes()
+    assert _same(tmp_path / "dl" / "My Pack" / "a.bin", src / "a.bin")
+    assert _same(tmp_path / "dl" / "My Pack" / "b.txt", src / "b.txt")
     assert got and got[-1].total == 700_000 + 14_000
 
 
@@ -59,7 +64,7 @@ async def test_magnet_gets_file_list_from_peer(seeder, tmp_path):
     d = TorrentDownloader(magnet, tmp_path / "dl2", peers=[peer], cache_dir=tmp_path / "cache")
     import asyncio
     assert (await asyncio.wait_for(d.run(), 60)).value == "completed"
-    assert (tmp_path / "dl2" / "My Pack" / "a.bin").read_bytes() == (src / "a.bin").read_bytes()
+    assert _same(tmp_path / "dl2" / "My Pack" / "a.bin", src / "a.bin")
     assert list((tmp_path / "cache").glob("*.torrent"))  # remembered for next time
 
 
