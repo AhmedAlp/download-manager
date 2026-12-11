@@ -52,6 +52,12 @@ def stylesheet(theme: str) -> str:
     QPushButton#Primary, QToolButton#Primary {{ background: {c['accent']}; border-color: {c['accent']};
         color: white; font-weight: 600; }}
     QPushButton#Primary:hover, QToolButton#Primary:hover {{ background: {QColor(c['accent']).lighter(112).name()}; }}
+    QPushButton#Chip {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px;
+        padding: 6px 14px; min-width: 64px; font-weight: 600; }}
+    QPushButton#Chip:hover {{ border-color: {c['accent']}; }}
+    QPushButton#Chip:checked {{ background: {c['sel']}; border: 2px solid {c['accent']}; color: {c['text']}; }}
+    QPushButton#Link {{ background: transparent; border: none; color: {c['accent']}; padding: 2px 0; }}
+    QPushButton#Link:hover {{ text-decoration: underline; }}
     QPushButton:disabled {{ color: {c['muted']}; }}
     QLineEdit, QSpinBox, QComboBox, QTimeEdit, QPlainTextEdit {{ background: {c['panel']};
         border: 1px solid {c['border']}; border-radius: 8px; padding: 6px 8px; selection-background-color: {c['accent']}; }}

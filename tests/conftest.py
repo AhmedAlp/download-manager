@@ -21,6 +21,7 @@ class FileServer:
         self.requests = 0
         self.disposition: str | None = None
         self.status_override: int | None = None
+        self.content_type: str | None = None
         self.lock = threading.Lock()
 
     def set_data(self, data: bytes, etag: str):
@@ -56,6 +57,8 @@ def make_handler(fs: FileServer):
             self.send_response(status)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("ETag", fs.etag)
+            if fs.content_type:
+                self.send_header("Content-Type", fs.content_type)
             if fs.ranges:
                 self.send_header("Accept-Ranges", "bytes")
             if status == 206:

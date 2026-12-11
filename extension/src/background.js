@@ -131,8 +131,8 @@ async function handleMenu(info, tab) {
   else if (info.menuItemId === "dlm-media") {
     // A blob: video (streamed in pieces) can't be fetched directly; send the page so Barq finds the video.
     const src = info.srcUrl && /^https?:/i.test(info.srcUrl) ? info.srcUrl : info.pageUrl;
-    ok = await sendToApp({ url: src, referer });
-  } else if (info.menuItemId === "dlm-page") ok = await sendToApp({ url: info.frameUrl || info.pageUrl, referer: "" });
+    ok = await sendToApp({ url: src, referer, kind: src === info.pageUrl ? "site" : "" });
+  } else if (info.menuItemId === "dlm-page") ok = await sendToApp({ url: info.frameUrl || info.pageUrl, referer: "", kind: "site" });
   else if (info.menuItemId === "dlm-all" && tab?.id != null) {
     const links = await allLinks(tab.id);
     if (links.length) ok = await sendToApp({ urls: links, referer, silent: false });

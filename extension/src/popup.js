@@ -34,7 +34,7 @@ for (const k of FIELDS) {
 
 $("send-page").addEventListener("click", async () => {
   const tab = await currentTab();
-  const { ok } = await api.runtime.sendMessage({ type: "send", payload: { url: tab.url, referer: "" } });
+  const { ok } = await api.runtime.sendMessage({ type: "send", payload: { url: tab.url, referer: "", kind: "site" } });
   msg(ok ? "Sent to Barq." : "Couldn't reach Barq. Is it running?");
   if (ok) setTimeout(() => window.close(), 700);
 });

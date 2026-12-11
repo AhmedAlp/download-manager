@@ -18,6 +18,7 @@ from . import format as fmt
 from .dialogs import (AddDialog, BatchDialog, PropertiesDialog, SettingsDialog, extract_urls, set_autostart)
 from .model import (COL_ADDED, COL_ETA, COL_NAME, COL_PROGRESS, COL_SIZE, COL_SPEED, COL_STATUS,
                     CATEGORY_ICON, DownloadModel, display_name, FilterProxy, ItemRole, ProgressDelegate, SegmentMap)
+from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
 
 
@@ -374,9 +375,11 @@ class MainWindow(QMainWindow):
         if silent and url:
             self.m.add(url, referer=referer, cookies=cookies, filename=filename, kind=kind)
             return
-        self.show_normal()
+        # A separate popup that jumps in front of the browser; the main window stays where it is.
         dlg = AddDialog(self.m, url, self, referer=referer, cookies=cookies, filename=filename, kind=kind)
-        dlg.exec()
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        self._popups = [d for d in getattr(self, "_popups", []) if d.isVisible()] + [dlg]
+        bring_to_front(dlg)
 
     def batch_add(self, text: str = ""):
         BatchDialog(self.m, text if isinstance(text, str) else "", self).exec()
@@ -549,10 +552,8 @@ class MainWindow(QMainWindow):
 
     # --------------------------------------------------------------- lifecycle
     def show_normal(self):
-        self.show()
-        self.setWindowState((self.windowState() & ~Qt.WindowMinimized) | Qt.WindowActive)
-        self.raise_()
-        self.activateWindow()
+        self.setWindowState(self.windowState() & ~Qt.WindowMinimized)
+        bring_to_front(self)
 
     def closeEvent(self, e):
         if not self._quitting and self.s.minimize_to_tray and self.tray.isVisible():

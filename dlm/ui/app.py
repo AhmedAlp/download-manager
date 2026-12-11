@@ -63,7 +63,8 @@ def main(argv: list[str] | None = None) -> int:
                 msg = json.loads(bytes(sock.readAll()).decode() or "{}")
             except ValueError:
                 return
-            win.show_normal()
+            if not msg.get("urls"):
+                win.show_normal()
             for u in msg.get("urls", []):
                 win.add_download(u)
         sock.readyRead.connect(read)

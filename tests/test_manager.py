@@ -63,3 +63,22 @@ def test_many_adds_start_each_item_once(server, tmp_path, monkeypatch):
     names = sorted(p.name for p in (tmp_path / "dl").iterdir())
     assert names == [f"file{i}.bin" for i in range(6)]
     m.shutdown()
+
+
+def test_web_page_link_is_treated_as_video_page(server, tmp_path, monkeypatch):
+    """Sending a page URL (not a file) must not save the HTML: it goes to the video extractor."""
+    monkeypatch.setenv("DLM_HOME", str(tmp_path / "home"))
+    m = DownloadManager(Settings(download_dir=str(tmp_path / "dl")), db_path=tmp_path / "db.json")
+    called = []
+
+    async def fake_site(it):
+        called.append(it.url)
+        m._complete(it)
+    monkeypatch.setattr(m, "_run_site", fake_site)
+    server.content_type = "text/html; charset=utf-8"
+    m.start()
+    it = m.add(server.url.replace("test%20file.bin", "watch"))
+    assert wait_for(lambda: it.status == "completed")
+    assert called and it.kind == "site"
+    assert not (tmp_path / "dl").exists() or not any((tmp_path / "dl").rglob("*"))
+    m.shutdown()

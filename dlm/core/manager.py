@@ -294,6 +294,11 @@ class DownloadManager:
                   on_progress=self._progress_cb(it), headers=headers, global_limiter=self._limiter,
                   checksum=it.checksum or None)
         state_file = Path(it.dest + ".dlm.json") if it.dest else None
+        if not (state_file and state_file.exists()) and await self._is_web_page(it.url, headers):
+            # A web page, not a file (e.g. "download video on this page"): find the video in it instead.
+            it.kind = "site"
+            it.filename = "" if not it.filename.lower().endswith((".htm", ".html")) else it.filename
+            return await self._run_site(it)
         if state_file and state_file.exists():
             d = Downloader.from_state_file(state_file, **kw)
         else:
@@ -323,6 +328,18 @@ class DownloadManager:
         if s.fix_videos and is_video(it.dest):
             await self._fix_video(it)
         self._complete(it)
+
+    @staticmethod
+    async def _is_web_page(url: str, headers: dict) -> bool:
+        path = url.split("?", 1)[0].lower()
+        if path.endswith((".htm", ".html", ".php", ".asp", ".aspx")) and "/watch" not in path:
+            return False  # the user really asked for a page file
+        try:
+            from ..engine import probe_url
+            info = await probe_url(url, headers, timeout=15)
+        except Exception:  # noqa: BLE001 - let the real download report the error
+            return False
+        return info.content_type.split(";")[0].strip().lower() in ("text/html", "application/xhtml+xml")
 
     async def _run_site(self, it: Item) -> None:
         from ..sites import SiteDownloader

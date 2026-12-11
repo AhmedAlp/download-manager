@@ -6,8 +6,8 @@ import re
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTime, Signal
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+from PySide6.QtCore import QObject, Qt, QTime, QTimer, Signal
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
                                QGridLayout, QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton,
                                QSpinBox, QTabWidget, QTimeEdit, QVBoxLayout, QWidget)
 
@@ -62,62 +62,101 @@ def folder_row(parent: QWidget, edit: QLineEdit) -> QHBoxLayout:
 
 
 class AddDialog(QDialog):
-    """Paste a link, see the file name/size (or video qualities), choose where to save."""
+    """The "approve download" popup: shows what will be downloaded (title, thumbnail, size or qualities)
+    and starts it with one click. Opens on top of the browser."""
 
     def __init__(self, manager: DownloadManager, url: str = "", parent=None, referer: str = "",
                  cookies: str = "", filename: str = "", kind: str | None = None):
-        super().__init__(parent)
+        super().__init__(None)  # own top-level window, so it can pop up over the browser
         self.m = manager
         self.forced_kind = kind  # "site" when the browser says it's a video page or stream
         self.referer, self.cookies = referer, cookies
-        self.setWindowTitle("Add download")
-        self.setMinimumWidth(560)
+        self._initial_url = url
+        self._info = None
+        self._bridges = []
         s = manager.settings
+        self.setWindowTitle("Barq: new download")
+        self.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        from .theme import PALETTES, app_icon
+        self.setWindowIcon(app_icon())
+        self.c = PALETTES[s.theme]
+        self.setMinimumWidth(600)
+
         lay = QVBoxLayout(self)
-        lay.setSpacing(12)
-        lay.setContentsMargins(20, 20, 20, 20)
+        lay.setSpacing(14)
+        lay.setContentsMargins(22, 20, 22, 18)
 
-        title = QLabel("Add download")
-        title.setObjectName("Big")
-        lay.addWidget(title)
+        # Header card: thumbnail/icon + title + details
+        card = QWidget(objectName="Details")
+        ch = QHBoxLayout(card)
+        ch.setContentsMargins(14, 14, 14, 14)
+        ch.setSpacing(14)
+        self.thumb = QLabel()
+        self.thumb.setFixedSize(176, 99)
+        self.thumb.setAlignment(Qt.AlignCenter)
+        self.thumb.setStyleSheet(f"background:{self.c['panel2']}; border-radius:8px;")
+        ch.addWidget(self.thumb)
+        tv = QVBoxLayout()
+        tv.setSpacing(4)
+        self.title = QLabel("Looking up…", objectName="Big")
+        self.title.setWordWrap(True)
+        self.title.setMaximumHeight(52)
+        self.sub = QLabel("", objectName="Muted")
+        self.sub.setWordWrap(True)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        tv.addWidget(self.title)
+        tv.addWidget(self.sub)
+        tv.addStretch()
+        tv.addWidget(self.status)
+        ch.addLayout(tv, 1)
+        lay.addWidget(card)
 
+        # Quality chips (video sites)
+        self.quality_box = QWidget()
+        qv = QVBoxLayout(self.quality_box)
+        qv.setContentsMargins(0, 0, 0, 0)
+        qv.setSpacing(6)
+        ql = QLabel("QUALITY", objectName="SectionTitle")
+        ql.setContentsMargins(0, 0, 0, 0)
+        qv.addWidget(ql)
+        self.chips_row = QGridLayout()
+        self.chips_row.setSpacing(8)
+        qv.addLayout(self.chips_row)
+        self.chip_group = QButtonGroup(self)
+        self.chip_group.setExclusive(True)
+        self.playlist = QCheckBox("Download the whole playlist")
+        self.playlist.setVisible(False)
+        qv.addWidget(self.playlist)
+        lay.addWidget(self.quality_box)
+        self.quality_box.setVisible(False)
+
+        # Where to save
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        form.setHorizontalSpacing(14)
+        form.setHorizontalSpacing(12)
         form.setVerticalSpacing(10)
-        self._initial_url = url
         self.url = QLineEdit(url)
         self.url.setPlaceholderText("Paste a link: file, video page, YouTube, playlist…")
         form.addRow("Link", self.url)
-        self.info = QLabel("")
-        self.info.setObjectName("Muted")
-        self.info.setWordWrap(True)
-        form.addRow("", self.info)
         self.name = QLineEdit(filename)
         self.name.setPlaceholderText("Automatic")
         form.addRow("Save as", self.name)
         self.folder = QLineEdit("")
-        self.folder.setPlaceholderText(f"Automatic: {s.download_dir}\\<category>")
+        self.folder.setPlaceholderText(f"Automatic: {s.download_dir}\\<type>")
         form.addRow("Folder", folder_row(self, self.folder))
+        lay.addLayout(form)
 
-        self.quality = QComboBox()
-        self.quality.addItem("Best available", 0)
-        for h in (2160, 1440, 1080, 720, 480, 360):
-            self.quality.addItem(f"{h}p", h)
-        self.quality.setCurrentIndex(max(0, self.quality.findData(s.video_quality)))
-        self.audio_only = QCheckBox("Audio only (MP3)")
-        self.playlist = QCheckBox("Whole playlist")
-        qrow = QHBoxLayout()
-        qrow.addWidget(self.quality)
-        qrow.addWidget(self.audio_only)
-        qrow.addWidget(self.playlist)
-        qrow.addStretch()
-        self.video_row = QWidget()
-        self.video_row.setLayout(qrow)
-        qrow.setContentsMargins(0, 0, 0, 0)
-        form.addRow("Video", self.video_row)
-        self._form = form
-
+        # More options (collapsed)
+        self.more_btn = QPushButton("More options ▾", objectName="Link")
+        self.more_btn.setFlat(True)
+        self.more_btn.setCursor(Qt.PointingHandCursor)
+        self.more_btn.clicked.connect(self._toggle_more)
+        lay.addWidget(self.more_btn, 0, Qt.AlignLeft)
+        self.more = QWidget()
+        mf = QFormLayout(self.more)
+        mf.setContentsMargins(0, 0, 0, 0)
+        mf.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         self.conns = QSpinBox()
         self.conns.setRange(1, 32)
         self.conns.setValue(s.connections)
@@ -127,89 +166,216 @@ class AddDialog(QDialog):
         crow.addWidget(self.conns)
         crow.addWidget(QLabel("Speed limit"))
         crow.addWidget(self.limit, 1)
-        form.addRow("Connections", crow)
+        mf.addRow("Connections", crow)
         self.checksum = QLineEdit()
         self.checksum.setPlaceholderText("Optional, e.g. sha256:3a7bd3e2…")
-        form.addRow("Checksum", self.checksum)
-        lay.addLayout(form)
+        mf.addRow("Checksum", self.checksum)
+        self.more.setVisible(False)
+        lay.addWidget(self.more)
 
         btns = QHBoxLayout()
         btns.addStretch()
-        later = QPushButton("Add paused")
-        later.clicked.connect(lambda: self._accept(False))
         cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
-        self.start_btn = QPushButton("Download")
-        self.start_btn.setObjectName("Primary")
+        later = QPushButton("Download later")
+        later.clicked.connect(lambda: self._accept(False))
+        self.start_btn = QPushButton("  Download now", objectName="Primary")
+        from .theme import icon
+        self.start_btn.setIcon(icon("download", "#ffffff", 18))
+        self.start_btn.setMinimumHeight(36)
         self.start_btn.setDefault(True)
         self.start_btn.clicked.connect(lambda: self._accept(True))
         for b in (cancel, later, self.start_btn):
             btns.addWidget(b)
         lay.addLayout(btns)
 
-        self._bridge = None
         self._is_site = False
-        self.url.textChanged.connect(self._lookup)
+        self._lookup_timer = QTimer(self, singleShot=True, interval=350, timeout=self._lookup)
+        self.url.textChanged.connect(lambda: self._lookup_timer.start())
         self._lookup()
 
+    # ----------------------------------------------------------------- helpers
+    def _toggle_more(self):
+        v = not self.more.isVisible()
+        self.more.setVisible(v)
+        self.more_btn.setText("Fewer options ▴" if v else "More options ▾")
+        self.adjustSize()
+
+    def _set_icon_thumb(self, name: str):
+        from .theme import icon
+        self.thumb.setPixmap(icon(name, self.c["muted"], 44).pixmap(44, 44))
+
+    def _set_status(self, text: str, kind: str = "muted"):
+        color = {"ok": self.c["ok"], "err": self.c["err"], "warn": self.c["warn"]}.get(kind, self.c["muted"])
+        self.status.setStyleSheet(f"color:{color};")
+        self.status.setText(text)
+
+    def _clear_chips(self):
+        for b in self.chip_group.buttons():
+            self.chip_group.removeButton(b)
+            b.deleteLater()
+        while self.chips_row.count():
+            it = self.chips_row.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+
+    def _add_chip(self, text: str, value, checked=False):
+        b = QPushButton(text, objectName="Chip")
+        b.setCheckable(True)
+        b.setChecked(checked)
+        b.setProperty("value", value)
+        b.setCursor(Qt.PointingHandCursor)
+        b.setMinimumHeight(48)
+        n = len(self.chip_group.buttons())
+        self.chip_group.addButton(b)
+        self.chips_row.addWidget(b, n // 4, n % 4)
+
+    def _show_qualities(self, heights: list[int], sizes: dict):
+        self._clear_chips()
+        pref = self.m.settings.video_quality or 0
+        shown = [h for h in (2160, 1440, 1080, 720, 480, 360) if not heights or h in heights][:5]
+        default = next((h for h in shown if not pref or h <= pref), shown[-1] if shown else 0)
+        for h in shown:
+            size = sizes.get(h)
+            label = f"{'4K' if h == 2160 else f'{h}p'}" + (f"\n{fmt.size(size)}" if size else "")
+            self._add_chip(label, h, h == default)
+        a = sizes.get(0)
+        self._add_chip("Audio only (MP3)" + (f"\n{fmt.size(a)}" if a else ""), -1, not shown)
+        self.quality_box.setVisible(True)
+
+    def _load_thumbnail(self, url: str):
+        import httpx
+
+        async def get():
+            async with httpx.AsyncClient(follow_redirects=True, timeout=10) as c:
+                r = await c.get(url)
+                r.raise_for_status()
+                return r.content
+
+        def show(data):
+            if isinstance(data, Exception):
+                return
+            from PySide6.QtGui import QPainter, QPainterPath, QPixmap
+            pm = QPixmap()
+            if not pm.loadFromData(data):
+                return
+            w, h = self.thumb.width(), self.thumb.height()
+            pm = pm.scaled(w, h, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
+            pm = pm.copy((pm.width() - w) // 2, (pm.height() - h) // 2, w, h)
+            out = QPixmap(w, h)
+            out.fill(Qt.transparent)
+            p = QPainter(out)
+            p.setRenderHint(QPainter.Antialiasing)
+            path = QPainterPath()
+            path.addRoundedRect(0, 0, w, h, 8, 8)
+            p.setClipPath(path)
+            p.drawPixmap(0, 0, pm)
+            p.end()
+            self.thumb.setPixmap(out)
+        self._bridges.append(run_bg(get, show))
+
+    # ------------------------------------------------------------------ lookup
     def _lookup(self):
         url = self.url.text().strip()
-        from ..sites import is_supported_site
         from ..core.manager import is_stream_manifest
+        from ..sites import is_supported_site
         self._is_site = bool(url) and (is_supported_site(url) or is_stream_manifest(url)
-                                       or (self.forced_kind == "site" and url == getattr(self, "_initial_url", url)))
-        self._form.setRowVisible(self.video_row, self._is_site)
-        self.adjustSize()
+                                       or (self.forced_kind == "site" and url == self._initial_url))
+        self.quality_box.setVisible(False)
         if not url.lower().startswith(("http://", "https://")):
-            self.info.setText("")
+            self.title.setText("Paste a link to download")
+            self.sub.setText("")
+            self._set_status("")
+            self._set_icon_thumb("link")
             return
-        self.info.setText("Looking up…")
+        self.title.setText(self.name.text() or "Looking up…")
+        self.sub.setText(url)
+        self._set_status("Checking the link…")
         if self._is_site:
-            from ..sites import fetch_info
-
-            def show(res):
-                if url != self.url.text().strip():
-                    return
-                if isinstance(res, Exception):
-                    self.info.setText(f"Couldn't read video info: {str(res)[:160]}")
-                    return
-                if res.is_playlist:
-                    self.info.setText(f"Playlist: {res.title} ({res.entries} videos)")
-                    self.playlist.setChecked(True)
-                else:
-                    q = ", ".join(f"{h}p" for h in res.heights[:6]) or "audio"
-                    self.info.setText(f"{res.title}   ·   {fmt.duration(res.duration)}   ·   {q}")
-            self._bridge = run_bg(lambda: fetch_info(url), show)
+            self._lookup_site(url)
         else:
-            from ..engine import probe_url
+            self._lookup_file(url)
 
-            def show(res):
-                if url != self.url.text().strip():
-                    return
-                if isinstance(res, Exception):
-                    self.info.setText(f"Couldn't reach the server: {str(res)[:160]}")
-                    return
-                resume = "can resume" if res.resumable else "can't resume (server doesn't allow it)"
-                self.info.setText(f"{res.filename}   ·   {fmt.size(res.size)}   ·   {resume}")
-                if not self.name.text():
-                    self.name.setPlaceholderText(res.filename)
-            headers = {"Referer": self.referer} if self.referer else {}
-            if self.cookies:
-                headers["Cookie"] = self.cookies
-            self._bridge = run_bg(lambda: probe_url(url, headers), show)
+    def _lookup_site(self, url: str):
+        from ..sites import fetch_info
+        self._set_icon_thumb("video")
 
+        def show(res):
+            if url != self.url.text().strip():
+                return
+            if isinstance(res, Exception):
+                self.title.setText(self.name.text() or "Video")
+                self._set_status(f"Couldn't read the video details: {str(res)[:140]}", "warn")
+                self._show_qualities([], {})
+                return
+            self._info = res
+            if res.is_playlist:
+                self.title.setText(res.title)
+                self.sub.setText(f"Playlist · {res.entries} videos")
+                self.playlist.setVisible(True)
+                self.playlist.setChecked(True)
+                self._show_qualities([], {})
+                self._set_status("Ready", "ok")
+                return
+            self.title.setText(res.title)
+            bits = [b for b in (res.site, fmt.duration(res.duration)) if b]
+            self.sub.setText("  ·  ".join(bits))
+            self._show_qualities(res.heights, res.sizes)
+            self._set_status("Ready: pick a quality and press Download now", "ok")
+            if res.thumbnail:
+                self._load_thumbnail(res.thumbnail)
+        self._bridges.append(run_bg(lambda: fetch_info(url), show))
+
+    def _lookup_file(self, url: str):
+        from ..core.settings import category_for
+        from ..engine import probe_url
+        from .model import CATEGORY_ICON
+
+        def show(res):
+            if url != self.url.text().strip():
+                return
+            if isinstance(res, Exception):
+                self.title.setText(self.name.text() or url.rsplit("/", 1)[-1][:80] or url)
+                self._set_status(f"Couldn't reach the server: {str(res)[:140]}", "err")
+                self._set_icon_thumb("alert")
+                return
+            if res.content_type.split(";")[0].strip().lower() in ("text/html", "application/xhtml+xml") \
+                    and not url.split("?")[0].lower().endswith((".htm", ".html")):
+                # It's a web page, not a file: look for the video on it.
+                self.forced_kind = "site"
+                self._initial_url = url
+                self._is_site = True
+                self._lookup_site(url)
+                return
+            name = self.name.text() or res.filename
+            self.title.setText(name)
+            if not self.name.text():
+                self.name.setPlaceholderText(res.filename)
+            self.sub.setText(f"{fmt.size(res.size)}  ·  {category_for(name)}  ·  {res.url.split('/')[2]}")
+            self._set_icon_thumb(CATEGORY_ICON.get(category_for(name), "file"))
+            if res.resumable:
+                self._set_status("Ready · can pause and resume", "ok")
+            else:
+                self._set_status("Ready · this server doesn't allow pause and resume", "warn")
+        headers = {"Referer": self.referer} if self.referer else {}
+        if self.cookies:
+            headers["Cookie"] = self.cookies
+        self._bridges.append(run_bg(lambda: probe_url(url, headers), show))
+
+    # ------------------------------------------------------------------ accept
     def _accept(self, start: bool):
         url = self.url.text().strip()
         if not url.lower().startswith(("http://", "https://", "ftp://")):
-            self.info.setText("Please enter a valid link starting with http:// or https://")
+            self._set_status("Please enter a valid link starting with http:// or https://", "err")
             return
         opts = dict(filename=self.name.text().strip(), dest_dir=self.folder.text().strip(),
                     connections=self.conns.value(), speed_limit=fmt.parse_speed(self.limit.text()),
                     checksum=self.checksum.text().strip(), referer=self.referer, cookies=self.cookies)
         if self._is_site:
-            opts["kind"] = "site"
-            opts.update(max_height=self.quality.currentData(), audio_only=self.audio_only.isChecked(),
-                        playlist=self.playlist.isChecked())
+            b = self.chip_group.checkedButton()
+            v = b.property("value") if b else -2
+            opts.update(kind="site", audio_only=(v == -1), max_height=v if v and v > 0 else -1,
+                        playlist=self.playlist.isVisible() and self.playlist.isChecked())
         self.m.add(url, start=start, **opts)
         self.accept()
 

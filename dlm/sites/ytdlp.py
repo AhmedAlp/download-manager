@@ -48,6 +48,8 @@ class MediaInfo:
     heights: list[int] = field(default_factory=list)  # available video qualities, e.g. [2160, 1080, 720]
     is_playlist: bool = False
     entries: int = 0
+    sizes: dict = field(default_factory=dict)  # height -> estimated bytes (video + audio); 0 -> audio only
+    site: str = ""
 
 
 def _base_opts() -> dict:
@@ -69,9 +71,38 @@ async def fetch_info(url: str) -> MediaInfo:
         raise SiteError(str(e)) from e
     if info.get("_type") == "playlist":
         return MediaInfo(info.get("title") or "Playlist", None, None, [], True, len(info.get("entries") or []))
-    heights = sorted({f["height"] for f in info.get("formats", []) if f.get("height") and f.get("vcodec") != "none"},
-                     reverse=True)
-    return MediaInfo(info.get("title") or "video", info.get("duration"), info.get("thumbnail"), heights)
+    formats = info.get("formats") or [info]
+    heights = sorted({f["height"] for f in formats if f.get("height") and f.get("vcodec") != "none"}, reverse=True)
+    return MediaInfo(info.get("title") or "video", info.get("duration"), info.get("thumbnail"), heights,
+                     sizes=estimate_sizes(formats, info.get("duration")),
+                     site=info.get("extractor_key") or info.get("webpage_url_domain") or "")
+
+
+def _fsize(f: dict, duration: float | None) -> int:
+    n = f.get("filesize") or f.get("filesize_approx")
+    if not n and duration and f.get("tbr"):
+        n = f["tbr"] * 1000 / 8 * duration
+    return int(n or 0)
+
+
+def estimate_sizes(formats: list[dict], duration: float | None) -> dict:
+    """Rough download size per quality, like video sites' own download menus show."""
+    audio = [f for f in formats if f.get("vcodec") == "none" and f.get("acodec") not in (None, "none")]
+    best_audio = max((_fsize(f, duration) for f in audio), default=0)
+    out = {}
+    for f in formats:
+        h = f.get("height")
+        if not h or f.get("vcodec") == "none":
+            continue
+        size = _fsize(f, duration)
+        if not size:
+            continue
+        if f.get("acodec") == "none":
+            size += best_audio  # video-only stream gets merged with the audio
+        out[h] = max(out.get(h, 0), size)
+    if best_audio:
+        out[0] = best_audio
+    return out
 
 
 def format_selector(max_height: int | None, audio_only: bool) -> str:
