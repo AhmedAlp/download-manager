@@ -741,6 +741,8 @@ class MainWindow(QMainWindow):
             return
         if it.status == "completed":
             self.open_file(it)
+        elif self.m.can_preview(it):
+            self.preview(it)
         elif it.status in ("paused", "failed"):
             self.m.resume(it.id)
         else:
@@ -755,6 +757,8 @@ class MainWindow(QMainWindow):
         c = PALETTES[self.s.theme]
         if it.status == "completed":
             m.addAction(icon("play", c["text"], 16), "Open", lambda: self.open_file(it))
+        if self.m.can_preview(it):
+            m.addAction(icon("eye", c["text"], 16), "Preview while downloading", lambda: self.preview(it))
         m.addAction(icon("folder", c["text"], 16), "Show in folder", lambda: self.reveal(it))
         m.addSeparator()
         if any(i.status in ("paused", "failed") for i in sel):
@@ -798,6 +802,12 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction("Properties", lambda: PropertiesDialog(it, self).exec())
         m.exec(self.table.viewport().mapToGlobal(pos))
+
+    def preview(self, it):
+        from .preview import PreviewDialog
+        dlg = PreviewDialog(self.m, it, self)
+        self._previews = [d for d in getattr(self, "_previews", []) if d.isVisible()] + [dlg]
+        dlg.show()
 
     def refresh_link(self, it):
         from .dialogs import RefreshLinkDialog

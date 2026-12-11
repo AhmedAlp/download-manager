@@ -439,7 +439,15 @@ class Downloader:
         if final.exists():
             final = unique_path(final)
             st.dest = str(final)
-        os.replace(part, final)
+        for attempt in range(240):
+            try:
+                os.replace(part, final)
+                break
+            except PermissionError:
+                # Windows: something (a preview player, antivirus) still has the file open. Wait for it.
+                if attempt == 239:
+                    raise
+                await asyncio.sleep(0.5)
         st.status = Status.COMPLETED
         state_file.unlink(missing_ok=True)
         self._emit()

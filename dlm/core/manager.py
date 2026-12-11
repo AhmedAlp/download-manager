@@ -59,6 +59,7 @@ class Item:
     speed: float = field(default=0.0, metadata={"runtime": True})
     active_conns: int = field(default=0, metadata={"runtime": True})
     segments: list = field(default_factory=list, metadata={"runtime": True})
+    preview_path: str = field(default="", metadata={"runtime": True})  # sites: file being written now
 
     @property
     def category(self) -> str:
@@ -81,8 +82,9 @@ class Item:
 
     def to_json(self) -> dict:
         d = asdict(self)
-        for k in ("speed", "active_conns", "segments"):
-            d.pop(k)
+        for f in self.__dataclass_fields__.values():
+            if f.metadata.get("runtime"):
+                d.pop(f.name)
         return d
 
 
@@ -395,6 +397,34 @@ class DownloadManager:
             return ""
         return asyncio.run_coroutine_threadsafe(go(), self._loop)
 
+    # -------------------------------------------------------------------- preview
+    def can_preview(self, it: Item) -> bool:
+        return it.status != Status.COMPLETED.value and it.downloaded > 0 and it.category in ("Video", "Music")
+
+    def preview_source(self, item_id: str):
+        """Get a playable file for an unfinished download. Future -> (path, playable_bytes, total)."""
+        async def go():
+            from ..engine.models import DownloadState
+            from ..postprocess.preview import PreviewError, prepare
+            it = self.items.get(item_id)
+            if not it:
+                raise PreviewError("That download is gone")
+            if it.kind == "site":
+                if not it.preview_path:
+                    raise PreviewError("Start the download first; preview works while it runs")
+                return (*await prepare(it.preview_path, -1, []), -1)
+            state = Path(it.dest + ".dlm.json") if it.dest else None
+            if not (state and state.exists()):
+                raise PreviewError("Nothing downloaded yet")
+            st = DownloadState.load(state)
+            segs = [(g.start, g.end, g.done) for g in st.segments]
+            if it.id in self._running and it.segments:
+                segs = it.segments  # live progress is newer than the saved state
+            headers = {k: v for k, v in (("Referer", it.referer), ("Cookie", it.cookies)) if v}
+            path, prefix = await prepare(st.part_path, st.total_size, segs, st.url, headers)
+            return path, prefix, st.total_size
+        return asyncio.run_coroutine_threadsafe(go(), self._loop)
+
     def ordered(self) -> list[Item]:
         """All items in queue order (what starts first)."""
         return sorted(self.items.values(), key=lambda i: i.order or i.added_at)
@@ -490,6 +520,9 @@ class DownloadManager:
 
     def _progress_cb(self, it: Item):
         def cb(p: Progress):
+            d = self._running.get(it.id)
+            if getattr(d, "current_file", None):
+                it.preview_path = d.current_file
             it.downloaded, it.speed, it.active_conns = p.downloaded, p.speed, p.connections
             if p.total > 0:
                 it.size = p.total

@@ -201,15 +201,29 @@ class SiteDownloader:
         self.filename = filename  # optional title for the saved file (streams have no title)
         self.status = Status.QUEUED
         self.files: list[Path] = []
+        self._seen: list[tuple[str, str]] = []  # (partial, final) files of this download, for preview
         self.error: str | None = None
         self._pause = threading.Event()
 
     def pause(self) -> None:
         self._pause.set()
 
+    @property
+    def current_file(self) -> str | None:
+        """The first stream (the video, when video and audio come separately) as far as it got."""
+        for tmp, final in self._seen:
+            for f in (tmp, final):
+                if f and Path(f).exists():
+                    return f
+        return None
+
     def _hook(self, d: dict) -> None:
         if self._pause.is_set():
             raise _Paused()
+        if d["status"] == "downloading":
+            pair = (d.get("tmpfilename") or "", d.get("filename") or "")
+            if pair not in self._seen:
+                self._seen.append(pair)
         if d["status"] == "downloading" and self.on_progress:
             total = d.get("total_bytes") or d.get("total_bytes_estimate") or -1
             self.on_progress(Progress(int(d.get("downloaded_bytes") or 0), int(total),
