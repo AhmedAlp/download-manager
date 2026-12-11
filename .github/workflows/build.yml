@@ -49,7 +49,7 @@ jobs:
           $ytv = python -c "from yt_dlp.version import __version__; print(__version__)"
           "VERSION = `"$ver`"`nCOMMIT = `"${{ github.sha }}`"`nYTDLP = `"$ytv`"`n" | Out-File -Encoding utf8 dlm/_build.py
           pyinstaller --noconfirm --windowed --name Barq --icon packaging/barq.ico `
-            --collect-submodules yt_dlp --collect-submodules mutagen --hidden-import dlm._build --paths . packaging/launcher.py
+            --collect-submodules yt_dlp --collect-submodules mutagen --collect-all libtorrent --hidden-import dlm._build --paths . packaging/launcher.py
           Copy-Item -Recurse ffmpeg dist/Barq/ffmpeg
           python tools/build_extension.py
 
@@ -66,6 +66,9 @@ jobs:
       - name: Smoke test the packaged app
         shell: pwsh
         run: |
+          $t = Start-Process dist/Barq/Barq.exe -ArgumentList "--self-test", "$PWD/selftest.txt" -PassThru -Wait
+          Get-Content selftest.txt
+          if ($t.ExitCode -ne 0) { throw "A part of the app is missing from the package (see above)" }
           $p = Start-Process dist/Barq/Barq.exe -PassThru
           Start-Sleep 8
           if ($p.HasExited) { throw "Barq.exe exited right after starting (code $($p.ExitCode))" }

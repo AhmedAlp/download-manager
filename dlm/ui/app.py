@@ -28,7 +28,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     from ..core.updater import bootstrap_ytdlp
     bootstrap_ytdlp()  # use the newest downloaded YouTube support, if any
-    urls = [a for a in argv if a.startswith(("http://", "https://"))]
+    urls = [a for a in argv if a.startswith(("http://", "https://", "magnet:"))
+            or a.lower().endswith(".torrent")]  # links, magnet links and .torrent files opened with Barq
     minimized = "--minimized" in argv
 
     if sys.platform == "win32":

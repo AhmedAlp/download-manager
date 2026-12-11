@@ -67,7 +67,7 @@ class BrowserBridge:
                 except ValueError:
                     return await self._send(writer, 400, {"error": "bad json"}, cors_origin)
                 urls = data.get("urls") or ([data["url"]] if data.get("url") else [])
-                urls = [u for u in urls if isinstance(u, str) and u.startswith(("http://", "https://"))]
+                urls = [u for u in urls if isinstance(u, str) and u.startswith(("http://", "https://", "magnet:?"))]
                 if not urls:
                     return await self._send(writer, 400, {"error": "no http(s) url"}, cors_origin)
                 data["urls"] = urls[:500]

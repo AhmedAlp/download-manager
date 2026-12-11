@@ -377,6 +377,10 @@ class AddDialog(QDialog):
         self.quality_box.setVisible(False)
         self.relink.setVisible(False)
         self.subs.clear()
+        from ..sites.torrent import is_torrent
+        if is_torrent(url):
+            self._lookup_torrent(url)
+            return
         if not url.lower().startswith(("http://", "https://")):
             self.title.setText("Paste a link to download")
             self.sub.setText("")
@@ -391,6 +395,44 @@ class AddDialog(QDialog):
             self._lookup_site(url)
         else:
             self._lookup_file(url)
+
+    def _lookup_torrent(self, url: str):
+        from ..sites.torrent import magnet_name
+        self._is_site = False
+        self._set_icon_thumb("magnet")
+        self._check_duplicate(url)
+        if url.lower().startswith("magnet:"):
+            self.title.setText(self.name.text() or magnet_name(url) or "Magnet link")
+            self.sub.setText("Torrent  ·  the file list comes from other people sharing it")
+            self._set_status("Ready", "ok")
+            return
+        self.title.setText(Path(url.split("?")[0]).name)
+        self.sub.setText("Torrent file")
+
+        async def read():
+            import libtorrent as lt
+            if url.lower().startswith(("http://", "https://")):
+                import httpx
+                async with httpx.AsyncClient(follow_redirects=True, timeout=20) as c:
+                    r = await c.get(url)
+                    r.raise_for_status()
+                    data = r.content
+            else:
+                data = Path(url).read_bytes()
+            ti = lt.torrent_info(lt.bdecode(data))
+            return ti.name(), ti.total_size(), ti.num_files()
+
+        def show(res):
+            if url != self.url.text().strip():
+                return
+            if isinstance(res, Exception):
+                self._set_status(f"Couldn't read the torrent: {str(res)[:140]}", "err")
+                return
+            name, size, n = res
+            self.title.setText(name)
+            self.sub.setText(f"Torrent  ·  {fmt.size(size)}  ·  {n} file{'s' if n != 1 else ''}")
+            self._set_status("Ready", "ok")
+        self._bridges.append(run_bg(read, show))
 
     def _lookup_site(self, url: str):
         from ..sites import fetch_info
@@ -520,7 +562,8 @@ class AddDialog(QDialog):
     # ------------------------------------------------------------------ accept
     def _accept(self, start: bool):
         url = self.url.text().strip()
-        if not url.lower().startswith(("http://", "https://", "ftp://")):
+        from ..sites.torrent import is_torrent
+        if not (url.lower().startswith(("http://", "https://", "ftp://")) or is_torrent(url)):
             self._set_status("Please enter a valid link starting with http:// or https://", "err")
             return
         opts = dict(filename=self.name.text().strip(), dest_dir=self.folder.text().strip(),

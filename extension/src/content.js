@@ -112,7 +112,7 @@
       if (el === host) continue;
       if (settings.floatLinks !== false) {
         const a = el.closest?.("a[href]");
-        if (a && FILE_EXT.test(a.href) && /^https?:/i.test(a.href)) return [a, "link"];
+        if (a && ((FILE_EXT.test(a.href) && /^https?:/i.test(a.href)) || /^magnet:\?/i.test(a.href))) return [a, "link"];
       }
       if (settings.floatImages !== false && el.tagName === "IMG") {
         const r = visibleBox(el, 200, 150);

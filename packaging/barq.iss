@@ -31,6 +31,7 @@ CloseApplications=yes
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 Name: "autostart"; Description: "Start Barq when Windows starts"; GroupDescription: "Startup:"; Flags: unchecked
+Name: "torrents"; Description: "Open magnet links and .torrent files with Barq"; GroupDescription: "Torrents:"
 
 [Files]
 Source: "..\dist\Barq\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -45,6 +46,14 @@ Name: "{group}\Uninstall Barq"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Barq Download Manager"; Filename: "{app}\Barq.exe"; Tasks: desktopicon
 
 [Registry]
+Root: HKCU; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: ""; ValueData: "URL:Magnet link"; Flags: uninsdeletekey; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\magnet\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Barq.exe,0"; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\magnet\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Barq.exe"" ""%1"""; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\.torrent"; ValueType: string; ValueName: ""; ValueData: "Barq.torrent"; Flags: uninsdeletevalue; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\Barq.torrent"; ValueType: string; ValueName: ""; ValueData: "Torrent file"; Flags: uninsdeletekey; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\Barq.torrent\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Barq.exe,0"; Tasks: torrents
+Root: HKCU; Subkey: "Software\Classes\Barq.torrent\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Barq.exe"" ""%1"""; Tasks: torrents
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "Barq"; ValueData: """{app}\Barq.exe"" --minimized"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]

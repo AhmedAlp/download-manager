@@ -148,7 +148,13 @@ class DownloadManager:
     # ------------------------------------------------------------- public (thread-safe)
     def add(self, url: str, start: bool = True, **opts) -> Item:
         from ..sites import is_supported_site
-        kind = opts.pop("kind", None) or ("site" if is_supported_site(url) or is_stream_manifest(url) else "direct")
+        from ..sites.torrent import is_torrent, magnet_name
+        kind = opts.pop("kind", None)
+        if is_torrent(url):
+            kind = "torrent"
+            if not opts.get("filename"):
+                opts["filename"] = magnet_name(url)
+        kind = kind or ("site" if is_supported_site(url) or is_stream_manifest(url) else "direct")
         item = Item(url=url.strip(), kind=kind, **opts)
         if not start:
             item.status = Status.PAUSED.value
@@ -246,7 +252,7 @@ class DownloadManager:
             return
         it.speed_limit = bps
         d = self._running.get(item_id)
-        if isinstance(d, Downloader):
+        if hasattr(d, "set_speed_limit"):
             self._loop.call_soon_threadsafe(d.set_speed_limit, bps or None)
         self._dirty = True
 
@@ -495,6 +501,8 @@ class DownloadManager:
         try:
             if it.kind == "site":
                 await self._run_site(it)
+            elif it.kind == "torrent":
+                await self._run_torrent(it)
             else:
                 await self._run_direct(it)
         except Exception as e:  # noqa: BLE001
@@ -523,6 +531,10 @@ class DownloadManager:
             d = self._running.get(it.id)
             if getattr(d, "current_file", None):
                 it.preview_path = d.current_file
+            if getattr(d, "note", None) is not None and it.kind == "torrent":
+                it.note = d.note
+                if d.name and (not it.filename or it.filename == FETCHING):
+                    it.filename = d.name
             it.downloaded, it.speed, it.active_conns = p.downloaded, p.speed, p.connections
             if p.total > 0:
                 it.size = p.total
@@ -625,6 +637,30 @@ class DownloadManager:
         self._complete(it)
         if it.convert_to and it.dest:
             await self._convert(it, it.convert_to)
+
+    async def _run_torrent(self, it: Item) -> None:
+        from ..sites.torrent import TorrentDownloader
+        s = self.settings
+        headers = {k: v for k, v in (("Referer", it.referer), ("Cookie", it.cookies)) if v}
+        d = TorrentDownloader(it.url, it.dest_dir or s.download_dir, on_progress=self._progress_cb(it),
+                              speed_limit=min((x for x in (it.speed_limit, self.queue(it.queue).speed_limit,
+                                                           s.global_speed_limit) if x), default=None),
+                              cache_dir=app_dir() / "torrents", headers=headers)
+        self._running[it.id] = d
+        if not it.filename:
+            it.filename = FETCHING
+        status = await d.run()
+        if status == Status.PAUSED:
+            it.status = Status.PAUSED.value
+            self._emit("updated", it)
+            return
+        if d.files:
+            f = d.files[0]
+            it.dest, it.filename = str(f), f.name
+            it.size = it.downloaded = (sum(p.stat().st_size for p in f.rglob("*") if p.is_file())
+                                       if f.is_dir() else f.stat().st_size)
+        it.note = ""
+        self._complete(it)
 
     async def _fix_video(self, it: Item, force: bool = False) -> None:
         it.status = Status.VERIFYING.value
