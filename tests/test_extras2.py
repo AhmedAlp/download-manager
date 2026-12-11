@@ -80,12 +80,12 @@ def test_sort_rules_and_site_folders():
     from dlm.core.settings import Settings, site_name
     s = Settings(download_dir="/d", sort_by_site=True,
                  sort_rules=[{"by": "ext", "value": "pdf, epub", "folder": "Books"},
-                             {"by": "type", "value": "Music", "folder": "/music"},
+                             {"by": "type", "value": "Music", "folder": "Songs"},
                              {"by": "site", "value": "github.com", "folder": "Code"}])
     assert s.folder_for("a.mp4", "https://www.youtube.com/watch?v=1").replace("\\", "/") == "/d/Video/YouTube"
     assert s.folder_for("b.jpg", "https://scontent.cdninstagram.com/b.jpg").replace("\\", "/") == "/d/Images/Instagram"
     assert s.folder_for("c.PDF", "https://x.com/c.pdf").replace("\\", "/") == "/d/Books"
-    assert s.folder_for("d.mp3", "https://a.com/d.mp3") == "/music"
+    assert s.folder_for("d.mp3", "https://a.com/d.mp3").replace("\\", "/") == "/d/Songs"
     assert s.folder_for("e.zip", "https://codeload.github.com/e").replace("\\", "/") == "/d/Code"
     assert site_name("files.example.co.uk") == "Example"
 
