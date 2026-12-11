@@ -27,6 +27,12 @@ from .theme import PALETTES, app_icon, icon, stylesheet
 from .i18n import queue_name, tr, tr_dynamic
 
 
+
+def _alive(w) -> bool:
+    """A window closed with WA_DeleteOnClose is gone: touching it raises, so check first."""
+    import shiboken6
+    return shiboken6.isValid(w) and w.isVisible()
+
 class EngineEvents(QObject):
     """Moves manager events (from the engine thread) onto the UI thread."""
     event = Signal(str, object)
@@ -717,7 +723,7 @@ class MainWindow(QMainWindow):
         # A separate popup that jumps in front of the browser; the main window stays where it is.
         dlg = AddDialog(self.m, url, self, referer=referer, cookies=cookies, filename=filename, kind=kind)
         dlg.setAttribute(Qt.WA_DeleteOnClose)
-        self._popups = [d for d in getattr(self, "_popups", []) if d.isVisible()] + [dlg]
+        self._popups = [d for d in getattr(self, "_popups", []) if _alive(d)] + [dlg]
         bring_to_front(dlg)
 
     def batch_add(self, text: str = ""):
@@ -845,7 +851,7 @@ class MainWindow(QMainWindow):
     def preview(self, it):
         from .preview import PreviewDialog
         dlg = PreviewDialog(self.m, it, self)
-        self._previews = [d for d in getattr(self, "_previews", []) if d.isVisible()] + [dlg]
+        self._previews = [d for d in getattr(self, "_previews", []) if _alive(d)] + [dlg]
         dlg.show()
 
     def refresh_link(self, it):
