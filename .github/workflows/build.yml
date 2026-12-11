@@ -79,3 +79,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create ${{ github.ref_name }} dist/Barq-Setup-*.exe dist/Barq-portable.zip dist/barq-extension-chromium.zip dist/barq-firefox.xpi --title "Barq ${{ github.ref_name }}" --notes "Windows installer, portable zip, and browser extensions."
+
+      - name: Update "latest" download (every push to main)
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag 2>/dev/null || true
+          gh release create latest --target "$GITHUB_SHA" --prerelease --title "Barq (latest build)" \
+            --notes "Built automatically from the newest code on main ($GITHUB_SHA)." \
+            dist/Barq-Setup-*.exe dist/Barq-portable.zip dist/barq-extension-chromium.zip dist/barq-firefox.xpi
