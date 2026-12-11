@@ -39,7 +39,8 @@ jobs:
           echo "$PWD\ffmpeg" | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Run tests
-        run: python -m pytest -q
+        timeout-minutes: 15
+        run: python -m pytest -v --timeout 180 -p no:cacheprovider
 
       - name: Build app
         shell: pwsh
