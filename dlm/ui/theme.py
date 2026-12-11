@@ -114,11 +114,14 @@ def _stylesheet(theme: str) -> str:
     QCheckBox::indicator {{ width: 16px; height: 16px; border-radius: 4px; border: 1px solid {c['border']};
         background: {c['panel']}; }}
     QCheckBox::indicator:checked {{ background: {c['accent']}; border-color: {c['accent']}; }}
-    QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
-    QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 4px; min-height: 30px; }}
-    QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
-    QScrollBar::handle:horizontal {{ background: {c['border']}; border-radius: 4px; min-width: 30px; }}
-    QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+    QScrollBar:vertical {{ background: transparent; width: 12px; margin: 2px 2px 2px 3px; border: none; }}
+    QScrollBar::handle:vertical {{ background: {c['border']}; border-radius: 3px; min-height: 36px; margin: 0 1px; }}
+    QScrollBar::handle:vertical:hover, QScrollBar::handle:vertical:pressed {{ background: {c['muted']}; margin: 0; border-radius: 3px; }}
+    QScrollBar:horizontal {{ background: transparent; height: 12px; margin: 3px 2px 2px 2px; border: none; }}
+    QScrollBar::handle:horizontal {{ background: {c['border']}; border-radius: 3px; min-width: 36px; margin: 1px 0; }}
+    QScrollBar::handle:horizontal:hover, QScrollBar::handle:horizontal:pressed {{ background: {c['muted']}; margin: 0; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; border: none; background: none; }}
+    QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
     QSplitter::handle {{ background: transparent; }}
     QToolTip {{ background: {c['panel2']}; color: {c['text']}; border: 1px solid {c['border']}; padding: 4px; }}
     """

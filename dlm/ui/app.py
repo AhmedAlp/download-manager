@@ -42,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
 
     QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication([sys.argv[0]])
+    from .smooth import install as _smooth
+    app._smooth = _smooth(app)
     app.setApplicationName("Barq")
     app.setQuitOnLastWindowClosed(False)
 

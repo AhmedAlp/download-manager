@@ -42,6 +42,8 @@ class CardDelegate(QStyledItemDelegate):
         self.hover_row = -1
         self.hover_btn = ""
         self._icon_cache: dict = {}
+        self._shown: dict[str, float] = {}  # progress as drawn, glides toward the real value
+        self.animating = False  # True while a bar is still gliding or a download is running
 
     def set_theme(self, theme):
         self.c = PALETTES[theme]
@@ -154,7 +156,18 @@ class CardDelegate(QStyledItemDelegate):
         # Progress bar
         bar = QRectF(text_x, card.y() + 38, right_edge - text_x, 6)
         _rounded(p, self._m(card, bar), 3, QColor(c["track"]))
-        pct = 100.0 if it.status == "completed" else it.percent
+        real = 100.0 if it.status == "completed" else it.percent
+        shown = self._shown.get(it.id, real)
+        if it.status != "downloading" or real < shown:
+            shown = real  # jump when paused, finished, or restarted
+        else:
+            shown += (real - shown) * 0.18  # glide between the twice-a-second updates
+            if real - shown < 0.05:
+                shown = real
+        self._shown[it.id] = shown
+        if it.status == "downloading":
+            self.animating = True
+        pct = shown
         if pct > 0:
             fill = self._m(card, QRectF(bar.x(), bar.y(), max(6.0, bar.width() * pct / 100), bar.height()))
             if it.status == "downloading":
@@ -163,6 +176,20 @@ class CardDelegate(QStyledItemDelegate):
                 g.setColorAt(0, QColor("#4f8cff"))
                 g.setColorAt(1, QColor("#7c4dff"))
                 _rounded(p, fill, 3, QBrush(g))
+                # A soft light sweeping along the bar shows the download is alive.
+                import time as _t
+                phase = (_t.monotonic() % 1.6) / 1.6
+                sx = fill.left() + (fill.width() + 80) * phase - 40
+                if rtl:
+                    sx = fill.right() - (sx - fill.left())
+                sh = QLinearGradient(sx - 40, 0, sx + 40, 0)
+                sh.setColorAt(0, QColor(255, 255, 255, 0))
+                sh.setColorAt(0.5, QColor(255, 255, 255, 90))
+                sh.setColorAt(1, QColor(255, 255, 255, 0))
+                p.save()
+                p.setClipRect(fill)
+                _rounded(p, fill, 3, QBrush(sh))
+                p.restore()
             else:
                 _rounded(p, fill, 3, st_color)
 

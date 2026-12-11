@@ -66,6 +66,9 @@ class MainWindow(QMainWindow):
 
         self.timer = QTimer(self, interval=500, timeout=self._refresh)
         self.timer.start()
+        # ~30 fps repaint of the list only while a download is running (gliding progress bars).
+        self.anim_timer = QTimer(self, interval=33, timeout=self._animate_list)
+        self.anim_timer.start()
         QTimer.singleShot(8000, self.check_updates)
         self.update_timer = QTimer(self, interval=6 * 3600 * 1000, timeout=self.check_updates)
         self.update_timer.start()
@@ -402,6 +405,7 @@ class MainWindow(QMainWindow):
                 li.setIcon(icon(li.data(Qt.UserRole + 1), c["muted"], 18))
         QTimer.singleShot(0, self._fit_nav)
         self.model.set_theme(t)
+        self.model.refresh_all()
         self.delegate.set_theme(t)
         self.segmap.set_theme(t)
         self.d_graph.set_theme(t)
@@ -450,6 +454,14 @@ class MainWindow(QMainWindow):
             li.setText(f"{base}  {n}" if n else base)
         self._update_details()
         self._update_actions()
+
+    def _animate_list(self):
+        if not self.isVisible() or self.isMinimized() or not self.table.isVisible():
+            return
+        if not self.delegate.animating:
+            return
+        self.delegate.animating = False  # set again by paint() while something is running
+        self.table.viewport().update()
 
     def _update_dashboard(self, items, active, queued, total_speed):
         self.card_speed.value.setText(fmt.speed(total_speed) or "0 B/s")
@@ -1043,6 +1055,7 @@ class MainWindow(QMainWindow):
     def quit(self):
         self._quitting = True
         self.timer.stop()
+        self.anim_timer.stop()
         self.tray.hide()
         self.m.shutdown()
         QApplication.instance().quit()

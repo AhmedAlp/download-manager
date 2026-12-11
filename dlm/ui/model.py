@@ -75,6 +75,24 @@ class DownloadModel(QAbstractTableModel):
                 self.beginInsertRows(QModelIndex(), len(self.ids), len(self.ids) + len(new) - 1)
                 self.ids.extend(new)
                 self.endInsertRows()
+        # Repaint only rows that changed. Signalling every row twice a second made the list
+        # re-sort and re-lay itself out constantly: jumpy scrolling and a flickering scroll bar.
+        sigs = getattr(self, "_sigs", {})
+        fresh = {}
+        for row, iid in enumerate(self.ids):
+            it = self.m.items.get(iid)
+            if it is None:
+                continue
+            sig = (it.status, it.downloaded, it.size, round(it.speed), it.eta, it.filename, it.note, it.error,
+                   it.active_conns, it.queue, it.order, it.category)
+            fresh[iid] = sig
+            if sigs.get(iid) != sig:
+                self.dataChanged.emit(self.index(row, 0), self.index(row, len(COLUMNS) - 1))
+        self._sigs = fresh
+
+    def refresh_all(self):
+        """Repaint every row (after a language or theme change)."""
+        self._sigs = {}
         if self.ids:
             self.dataChanged.emit(self.index(0, 0), self.index(len(self.ids) - 1, len(COLUMNS) - 1))
 
