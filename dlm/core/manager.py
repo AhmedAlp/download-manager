@@ -77,6 +77,15 @@ class Item:
 EventCallback = Callable[[str, Item], None]  # ("added"|"updated"|"completed"|"failed"|"removed"|"queue_done", item)
 
 
+FETCHING = "Fetching video info..."
+
+
+def is_stream_manifest(url: str) -> bool:
+    """HLS (.m3u8) and DASH (.mpd) playlists are videos split into many pieces: yt-dlp assembles them."""
+    path = url.split("?", 1)[0].split("#", 1)[0].lower()
+    return path.endswith((".m3u8", ".mpd"))
+
+
 class DownloadManager:
     def __init__(self, settings: Settings | None = None, db_path: Path | None = None):
         self.settings = settings or Settings.load()
@@ -121,7 +130,7 @@ class DownloadManager:
     # ------------------------------------------------------------- public (thread-safe)
     def add(self, url: str, start: bool = True, **opts) -> Item:
         from ..sites import is_supported_site
-        kind = opts.pop("kind", None) or ("site" if is_supported_site(url) else "direct")
+        kind = opts.pop("kind", None) or ("site" if is_supported_site(url) or is_stream_manifest(url) else "direct")
         item = Item(url=url.strip(), kind=kind, **opts)
         if not start:
             item.status = Status.PAUSED.value
@@ -324,10 +333,12 @@ class DownloadManager:
                            connections=it.connections or s.connections,
                            speed_limit=it.speed_limit or s.global_speed_limit or None,
                            on_progress=self._progress_cb(it),
-                           cookies_from_browser=s.cookies_from_browser or None)
+                           cookies_from_browser=s.cookies_from_browser or None,
+                           referer=it.referer or None,
+                           filename=it.filename if it.filename and it.filename != FETCHING else None)
         self._running[it.id] = d
         if not it.filename:
-            it.filename = "Fetching video info..."
+            it.filename = FETCHING
         status = await d.run()
         if status == Status.PAUSED:
             it.status = Status.PAUSED.value

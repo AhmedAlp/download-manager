@@ -8,6 +8,9 @@ const DEFAULTS = {
   minSizeMB: 0,       // let the browser handle files smaller than this (when size is known)
   skipExts: "",       // e.g. "jpg, png, gif"
   silent: false,      // start immediately, without showing Barq's Add dialog
+  floatVideo: true,   // floating Download button over videos and audio
+  floatImages: true,  // ... over large images
+  floatLinks: true,   // small icon next to links to files (zip, exe, pdf, mp4, ...)
 };
 
 async function getSettings() {
@@ -42,6 +45,7 @@ async function sendToApp(payload) {
     referer: payload.referer || "",
     filename: payload.filename || "",
     silent: payload.silent ?? s.silent,
+    kind: payload.kind || "",
     cookies: urls.length === 1 ? await cookieHeader(urls[0]) : "",
   };
   try {
@@ -137,11 +141,83 @@ async function handleMenu(info, tab) {
 }
 api.contextMenus.onClicked.addListener(handleMenu);
 
+// ---------------------------------------------------------------- media sniffing
+// Watch network responses for video/audio files and streams (HLS .m3u8, DASH .mpd), per tab,
+// so the floating button can offer them even when the page has no download link.
+const MEDIA_TYPES = /^(video|audio)\/|mpegurl|dash\+xml|application\/vnd\.apple|application\/x-mpegurl/i;
+const MEDIA_EXT = /\.(mp4|m4v|webm|mkv|mov|flv|mp3|m4a|aac|ogg|opus|flac|wav|m3u8|mpd)(?:$|[?#])/i;
+const SEGMENT = /\.(ts|m4s|aac|vtt|webvtt)(?:$|[?#])|[?&](range|bytestart|byteend)=|\/seg-?\d|\/chunk-?\d|\/frag/i;
+const SKIP_HOSTS = /(^|\.)(googlevideo\.com|doubleclick\.net|googlesyndication\.com)$/i; // handled via the page URL
+const memMedia = new Map();
+const store = api.storage.session ?? null;
+
+async function getMedia(tabId) {
+  if (store) {
+    const k = `media:${tabId}`;
+    return (await store.get(k))[k] ?? [];
+  }
+  return memMedia.get(tabId) ?? [];
+}
+
+async function setMedia(tabId, list) {
+  if (store) await store.set({ [`media:${tabId}`]: list });
+  else memMedia.set(tabId, list);
+  const n = list.length;
+  api.action?.setBadgeBackgroundColor?.({ color: "#4f8cff", tabId });
+  api.action?.setBadgeText?.({ text: n ? String(n) : "", tabId });
+}
+
+function header(headers, name) {
+  const h = headers?.find((x) => x.name.toLowerCase() === name);
+  return h ? h.value : "";
+}
+
+api.webRequest.onHeadersReceived.addListener(
+  (d) => {
+    if (d.tabId < 0 || !/^https?:/i.test(d.url) || d.statusCode >= 400) return;
+    let host = "";
+    try { host = new URL(d.url).hostname; } catch { return; }
+    if (SKIP_HOSTS.test(host)) return;
+    const type = header(d.responseHeaders, "content-type").split(";")[0].trim().toLowerCase();
+    const isManifest = /mpegurl|dash\+xml/i.test(type) || /\.(m3u8|mpd)(?:$|[?#])/i.test(d.url);
+    if (!isManifest && (SEGMENT.test(d.url) || type === "video/mp2t")) return; // pieces of a stream
+    if (!MEDIA_TYPES.test(type) && !MEDIA_EXT.test(d.url)) return;
+    if (/^(text\/html|application\/json|image\/)/.test(type)) return;
+    const range = header(d.responseHeaders, "content-range");
+    let size = Number(range ? range.split("/")[1] : header(d.responseHeaders, "content-length")) || -1;
+    if (!isManifest && size > 0 && size < 200 * 1024) return; // tiny: sounds, previews
+    const kind = isManifest ? (/mpd|dash/i.test(d.url + type) ? "DASH stream" : "HLS stream")
+      : type.startsWith("audio") || /\.(mp3|m4a|aac|ogg|opus|flac|wav)/i.test(d.url) ? "Audio" : "Video";
+    (async () => {
+      const list = await getMedia(d.tabId);
+      const key = d.url.split("#")[0];
+      const i = list.findIndex((m) => m.url === key);
+      const item = { url: key, kind, size, type, ts: Date.now() };
+      if (i >= 0) list[i] = { ...list[i], size: Math.max(list[i].size, size) };
+      else list.unshift(item);
+      await setMedia(d.tabId, list.slice(0, 30));
+    })();
+  },
+  { urls: ["<all_urls>"], types: ["media", "xmlhttprequest", "other", "object", "sub_frame"] },
+  ["responseHeaders"],
+);
+
+api.tabs.onUpdated.addListener((tabId, info) => {
+  if (info.status === "loading" && info.url) setMedia(tabId, []); // new page
+});
+api.tabs.onRemoved.addListener((tabId) => {
+  if (store) store.remove(`media:${tabId}`);
+  else memMedia.delete(tabId);
+});
+
 // ---------------------------------------------------------------- popup messages
 api.runtime.onMessage.addListener((msg, _sender, reply) => {
+  if (msg.type === "send" && !msg.payload.referer && _sender.tab?.url) msg.payload.referer = _sender.tab.url;
   (async () => {
     const s = await getSettings();
     if (msg.type === "status") reply({ status: await appStatus(s.port), settings: s });
+    else if (msg.type === "media") reply({ media: await getMedia(msg.tabId ?? _sender.tab?.id) });
+    else if (msg.type === "settings") reply({ settings: s });
     else if (msg.type === "send") reply({ ok: await sendToApp(msg.payload) });
     else if (msg.type === "allLinks") {
       const links = await allLinks(msg.tabId).catch(() => []);

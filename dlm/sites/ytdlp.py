@@ -99,6 +99,8 @@ class SiteDownloader:
         speed_limit: int | None = None,
         on_progress: Callable[[Progress], None] | None = None,
         cookies_from_browser: str | None = None,
+        referer: str | None = None,
+        filename: str | None = None,
     ):
         if yt_dlp is None:
             raise SiteError("yt-dlp is not installed")
@@ -113,6 +115,8 @@ class SiteDownloader:
         self.speed_limit = speed_limit
         self.on_progress = on_progress
         self.cookies_from_browser = cookies_from_browser
+        self.referer = referer
+        self.filename = filename  # optional title for the saved file (streams have no title)
         self.status = Status.QUEUED
         self.files: list[Path] = []
         self.error: str | None = None
@@ -153,6 +157,14 @@ class SiteDownloader:
         }
         if self.speed_limit:
             opts["ratelimit"] = self.speed_limit
+        if self.referer:
+            opts["http_headers"] = {"Referer": self.referer}
+        if self.filename and not self.playlist:
+            from ..engine.naming import sanitize
+            stem = sanitize(self.filename)
+            if Path(stem).suffix.lower() in {".mp4", ".mkv", ".webm", ".mp3", ".m4a", ".mov", ".ts"}:
+                stem = Path(stem).stem
+            opts["outtmpl"] = str(self.dest_dir / (stem.replace("%", "%%") + ".%(ext)s"))
         if self.cookies_from_browser:
             opts["cookiesfrombrowser"] = (self.cookies_from_browser,)
         if self.audio_only:

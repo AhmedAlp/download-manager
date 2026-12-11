@@ -370,12 +370,12 @@ class MainWindow(QMainWindow):
 
     # ----------------------------------------------------------------- actions
     def add_download(self, url: str = "", referer: str = "", cookies: str = "", filename: str = "",
-                     silent: bool = False):
+                     silent: bool = False, kind: str | None = None):
         if silent and url:
-            self.m.add(url, referer=referer, cookies=cookies, filename=filename)
+            self.m.add(url, referer=referer, cookies=cookies, filename=filename, kind=kind)
             return
         self.show_normal()
-        dlg = AddDialog(self.m, url, self, referer=referer, cookies=cookies, filename=filename)
+        dlg = AddDialog(self.m, url, self, referer=referer, cookies=cookies, filename=filename, kind=kind)
         dlg.exec()
 
     def batch_add(self, text: str = ""):
@@ -496,13 +496,15 @@ class MainWindow(QMainWindow):
         urls = data.get("urls", [])
         referer = data.get("referer", "") or ""
         cookies = data.get("cookies", "") or ""
+        kind = data.get("kind") if data.get("kind") in ("site", "direct") else None
         if data.get("silent"):
             for u in urls:
-                self.m.add(u, referer=referer, cookies=cookies,
+                self.m.add(u, referer=referer, cookies=cookies, kind=kind,
                            filename=data.get("filename", "") if len(urls) == 1 else "")
             return
         if len(urls) == 1:
-            self.add_download(urls[0], referer=referer, cookies=cookies, filename=data.get("filename", "") or "")
+            self.add_download(urls[0], referer=referer, cookies=cookies, filename=data.get("filename", "") or "",
+                              kind=kind)
         else:
             self.show_normal()
             self.batch_add("\n".join(urls))

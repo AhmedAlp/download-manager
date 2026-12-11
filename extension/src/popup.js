@@ -1,6 +1,6 @@
 const api = globalThis.browser ?? globalThis.chrome;
 const $ = (id) => document.getElementById(id);
-const FIELDS = ["enabled", "silent", "minSizeMB", "skipExts", "port"];
+const FIELDS = ["enabled", "silent", "floatVideo", "floatImages", "floatLinks", "minSizeMB", "skipExts", "port"];
 
 function msg(text) { $("msg").textContent = text; }
 

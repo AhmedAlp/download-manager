@@ -65,9 +65,10 @@ class AddDialog(QDialog):
     """Paste a link, see the file name/size (or video qualities), choose where to save."""
 
     def __init__(self, manager: DownloadManager, url: str = "", parent=None, referer: str = "",
-                 cookies: str = "", filename: str = ""):
+                 cookies: str = "", filename: str = "", kind: str | None = None):
         super().__init__(parent)
         self.m = manager
+        self.forced_kind = kind  # "site" when the browser says it's a video page or stream
         self.referer, self.cookies = referer, cookies
         self.setWindowTitle("Add download")
         self.setMinimumWidth(560)
@@ -84,6 +85,7 @@ class AddDialog(QDialog):
         form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         form.setHorizontalSpacing(14)
         form.setVerticalSpacing(10)
+        self._initial_url = url
         self.url = QLineEdit(url)
         self.url.setPlaceholderText("Paste a link: file, video page, YouTube, playlist…")
         form.addRow("Link", self.url)
@@ -153,7 +155,9 @@ class AddDialog(QDialog):
     def _lookup(self):
         url = self.url.text().strip()
         from ..sites import is_supported_site
-        self._is_site = bool(url) and is_supported_site(url)
+        from ..core.manager import is_stream_manifest
+        self._is_site = bool(url) and (is_supported_site(url) or is_stream_manifest(url)
+                                       or (self.forced_kind == "site" and url == getattr(self, "_initial_url", url)))
         self._form.setRowVisible(self.video_row, self._is_site)
         self.adjustSize()
         if not url.lower().startswith(("http://", "https://")):
@@ -203,6 +207,7 @@ class AddDialog(QDialog):
                     connections=self.conns.value(), speed_limit=fmt.parse_speed(self.limit.text()),
                     checksum=self.checksum.text().strip(), referer=self.referer, cookies=self.cookies)
         if self._is_site:
+            opts["kind"] = "site"
             opts.update(max_height=self.quality.currentData(), audio_only=self.audio_only.isChecked(),
                         playlist=self.playlist.isChecked())
         self.m.add(url, start=start, **opts)
