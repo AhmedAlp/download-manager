@@ -2,13 +2,16 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
+import time
+from collections import deque
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
-from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
+from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QListView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QSizePolicy, QSplitter, QStatusBar, QSystemTrayIcon, QTableView, QToolBar,
                                QToolButton, QVBoxLayout, QWidget)
@@ -16,8 +19,9 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QHBoxLayout, QHe
 from ..core.manager import DownloadManager, Item
 from . import format as fmt
 from .dialogs import (AddDialog, BatchDialog, PropertiesDialog, SettingsDialog, extract_urls, set_autostart)
-from .model import (COL_ADDED, COL_ETA, COL_NAME, COL_PROGRESS, COL_SIZE, COL_SPEED, COL_STATUS,
-                    CATEGORY_ICON, DownloadModel, display_name, FilterProxy, ItemRole, ProgressDelegate, SegmentMap)
+from .model import (COL_ADDED, COL_NAME, COL_PROGRESS, COL_SIZE, COL_STATUS, CATEGORY_ICON, DownloadModel,
+                    FilterProxy, SegmentMap, display_name)
+from .widgets import CardDelegate, SpeedGraph, StatCard
 from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
 
@@ -168,47 +172,83 @@ class MainWindow(QMainWindow):
         top.addWidget(self.settings_btn)
         cv.addLayout(top)
 
-        # Table
+        # Dashboard: live stats
+        stats = QHBoxLayout()
+        stats.setSpacing(10)
+        self.card_speed = StatCard("Download speed", self.s.theme, graph=True)
+        self.card_active = StatCard("Active", self.s.theme)
+        self.card_today = StatCard("Downloaded today", self.s.theme)
+        self.card_disk = StatCard("Free space", self.s.theme)
+        stats.addWidget(self.card_speed, 2)
+        for cw in (self.card_active, self.card_today, self.card_disk):
+            stats.addWidget(cw, 1)
+        cv.addLayout(stats)
+
+        # List header: title + sort
+        lh = QHBoxLayout()
+        self.list_title = QLabel("All downloads", objectName="ListTitle")
+        lh.addWidget(self.list_title)
+        lh.addStretch()
+        lh.addWidget(QLabel("Sort by", objectName="Muted"))
+        self.sort_box = QComboBox()
+        for label, col, order in (("Newest first", COL_ADDED, Qt.DescendingOrder),
+                                  ("Oldest first", COL_ADDED, Qt.AscendingOrder),
+                                  ("Name", COL_NAME, Qt.AscendingOrder),
+                                  ("Size", COL_SIZE, Qt.DescendingOrder),
+                                  ("Progress", COL_PROGRESS, Qt.DescendingOrder),
+                                  ("Status", COL_STATUS, Qt.AscendingOrder)):
+            self.sort_box.addItem(label, (col, order))
+        self.sort_box.currentIndexChanged.connect(self._apply_sort)
+        lh.addWidget(self.sort_box)
+        cv.addLayout(lh)
+
+        # Download list (cards)
         self.model = DownloadModel(self.m, self.s.theme)
         self.proxy = FilterProxy()
         self.proxy.setSourceModel(self.model)
-        self.table = QTableView()
+        self.proxy.setDynamicSortFilter(True)
+        self.table = QListView(objectName="Cards")
         self.table.setModel(self.proxy)
-        self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.table.setShowGrid(False)
-        self.table.verticalHeader().hide()
-        self.table.verticalHeader().setDefaultSectionSize(40)
-        self.table.setSortingEnabled(True)
-        self.table.sortByColumn(COL_ADDED, Qt.DescendingOrder)
-        self.table.setWordWrap(False)
-        self.table.setTextElideMode(Qt.ElideMiddle)
-        self.table.setIconSize(QSize(18, 18))
+        self.table.setMouseTracking(True)
+        self.table.setUniformItemSizes(True)
+        self.table.setSpacing(0)
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._context_menu)
         self.table.doubleClicked.connect(self._double_click)
-        hh = self.table.horizontalHeader()
-        hh.setHighlightSections(False)
-        hh.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
-        for col, w in ((COL_SIZE, 90), (COL_PROGRESS, 170), (COL_SPEED, 100), (COL_ETA, 90),
-                       (COL_STATUS, 110), (COL_ADDED, 130)):
-            hh.setSectionResizeMode(col, QHeaderView.Interactive)
-            self.table.setColumnWidth(col, w)
-        hh.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-        self.delegate = ProgressDelegate(self.table, self.s.theme)
-        self.table.setItemDelegateForColumn(COL_PROGRESS, self.delegate)
+        self.delegate = CardDelegate(self.table, self.s.theme)
+        self.delegate.action.connect(self._card_action)
+        self.table.setItemDelegate(self.delegate)
+        self.table.viewport().installEventFilter(self)
+        self.proxy.sort(COL_ADDED, Qt.DescendingOrder)
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._update_details())
 
         # Empty state
-        self.empty = QLabel("No downloads yet.\n\nClick New download, paste a link with Ctrl+V,\n"
-                            "or drag a link into this window.", objectName="Muted")
-        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty = QWidget()
+        ev = QVBoxLayout(self.empty)
+        ev.addStretch()
+        self.empty_icon = QLabel()
+        self.empty_icon.setAlignment(Qt.AlignCenter)
+        ev.addWidget(self.empty_icon)
+        et = QLabel("No downloads yet", objectName="Big")
+        et.setAlignment(Qt.AlignCenter)
+        ev.addWidget(et)
+        es = QLabel("Click New download, press Ctrl+V to paste a link,\nor drag a link into this window. "
+                    "In your browser, use the ⚡ button on any video.", objectName="Muted")
+        es.setAlignment(Qt.AlignCenter)
+        ev.addWidget(es)
+        eb = QPushButton("  New download", objectName="Primary")
+        eb.setIcon(icon("plus", "#ffffff", 18))
+        eb.clicked.connect(lambda: self.add_download())
+        ev.addWidget(eb, 0, Qt.AlignCenter)
+        ev.addStretch()
 
         # Details
         self.details = QWidget(objectName="Details")
         dv = QVBoxLayout(self.details)
         dv.setContentsMargins(16, 12, 16, 12)
-        dv.setSpacing(6)
+        dv.setSpacing(8)
         top = QHBoxLayout()
         self.d_name = QLabel("", objectName="Big")
         self.d_name.setTextInteractionFlags(Qt.TextSelectableByMouse)
@@ -216,13 +256,21 @@ class MainWindow(QMainWindow):
         self.d_stats = QLabel("", objectName="Muted")
         top.addWidget(self.d_stats)
         dv.addLayout(top)
+        conn_lbl = QLabel("CONNECTIONS", objectName="StatCaption")
+        dv.addWidget(conn_lbl)
         self.segmap = SegmentMap(self.s.theme)
         dv.addWidget(self.segmap)
+        self.d_graph_lbl = QLabel("SPEED · LAST MINUTE", objectName="StatCaption")
+        dv.addWidget(self.d_graph_lbl)
+        self.d_graph = SpeedGraph(self.s.theme)
+        self.d_graph.setFixedHeight(64)
+        dv.addWidget(self.d_graph)
         self.d_info = QLabel("", objectName="Muted")
         self.d_info.setWordWrap(True)
         self.d_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         dv.addWidget(self.d_info)
         self.details.setVisible(False)
+        self._item_speed: dict[str, deque] = {}
 
         split = QSplitter(Qt.Vertical)
         holder = QWidget()
@@ -291,6 +339,10 @@ class MainWindow(QMainWindow):
         self.model.set_theme(t)
         self.delegate.set_theme(t)
         self.segmap.set_theme(t)
+        self.d_graph.set_theme(t)
+        self.card_speed.graph.set_theme(t)
+        self.empty_icon.setPixmap(app_icon().pixmap(72, 72))
+        self.table.viewport().update()
         self._update_limit_label()
 
     def toggle_theme(self):
@@ -311,6 +363,7 @@ class MainWindow(QMainWindow):
         self.sb_active.setText(f"{len(active)} downloading · {queued} queued · {len(items)} total")
         self.sb_speed.setText(f"↓ {fmt.speed(total_speed) or '0 B/s'}")
         self.tray.setToolTip(f"Barq: {len(active)} downloading, {fmt.speed(total_speed) or 'idle'}")
+        self._update_dashboard(items, active, queued, total_speed)
         counts = {None: len(items), "active": len(active) + queued,
                   "completed": sum(1 for i in items if i.status == "completed"),
                   "unfinished": sum(1 for i in items if i.status != "completed"),
@@ -323,6 +376,65 @@ class MainWindow(QMainWindow):
         self._update_details()
         self._update_actions()
 
+    def _update_dashboard(self, items, active, queued, total_speed):
+        self.card_speed.value.setText(fmt.speed(total_speed) or "0 B/s")
+        self.card_speed.graph.push(total_speed)
+        self.card_active.set(str(len(active)), f"{queued} waiting in queue" if queued else "nothing waiting")
+        midnight = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+        today = sum(i.size for i in items if i.status == "completed" and i.completed_at >= midnight and i.size > 0)
+        today += sum(i.downloaded for i in items if i.status != "completed" and i.added_at >= midnight)
+        n_done = sum(1 for i in items if i.status == "completed" and i.completed_at >= midnight)
+        self.card_today.set(fmt.size(today) if today else "0 B", f"{n_done} file{'s' if n_done != 1 else ''} finished")
+        try:
+            folder = Path(self.s.download_dir)
+            while not folder.exists() and folder.parent != folder:
+                folder = folder.parent
+            du = shutil.disk_usage(folder)
+            self.card_disk.set(fmt.size(du.free), f"of {fmt.size(du.total)} on {folder.anchor or folder}")
+        except OSError:
+            self.card_disk.set("—", "")
+        # per-download speed history for the details graph
+        for it in items:
+            if it.status == "downloading" or it.id in self._item_speed:
+                hist = self._item_speed.setdefault(it.id, deque([0.0] * 120, maxlen=120))
+                hist.append(it.speed if it.status == "downloading" else 0.0)
+
+    def _apply_sort(self):
+        col, order = self.sort_box.currentData()
+        self.proxy.sort(col, order)
+
+    def _card_action(self, name: str, it):
+        if name == "pause":
+            self.m.pause(it.id)
+        elif name == "play":
+            if it.status == "completed":
+                self.open_file(it)
+            else:
+                self.m.resume(it.id)
+        elif name == "folder":
+            self.reveal(it)
+        elif name == "more":
+            row = self.model.ids.index(it.id) if it.id in self.model.ids else -1
+            if row >= 0:
+                idx = self.proxy.mapFromSource(self.model.index(row, 0))
+                self.table.selectionModel().select(idx, self.table.selectionModel().ClearAndSelect)
+                rect = self.table.visualRect(idx)
+                self._context_menu(rect.topRight() - QPoint(260, -10))
+
+    def eventFilter(self, obj, ev):
+        if obj is self.table.viewport():
+            if ev.type() == QEvent.MouseMove:
+                idx = self.table.indexAt(ev.position().toPoint())
+                row = idx.row() if idx.isValid() else -1
+                if row != self.delegate.hover_row:
+                    self.delegate.hover_row = row
+                    self.table.viewport().update()
+            elif ev.type() == QEvent.Leave:
+                self.delegate.hover_row = -1
+                self.delegate.hover_btn = ""
+                self.table.viewport().update()
+        return super().eventFilter(obj, ev)
+
     def _update_limit_label(self):
         lim = self.s.global_speed_limit
         self.sb_limit.setText(f" Limit: {fmt.speed(lim) if lim else 'Unlimited'}")
@@ -333,7 +445,7 @@ class MainWindow(QMainWindow):
         self._update_limit_label()
 
     def selected(self) -> list[Item]:
-        rows = {self.proxy.mapToSource(i).row() for i in self.table.selectionModel().selectedRows()}
+        rows = {self.proxy.mapToSource(i).row() for i in self.table.selectionModel().selectedIndexes()}
         return [it for r in sorted(rows) if (it := self.model.item(r))]
 
     def _update_actions(self):
@@ -362,6 +474,11 @@ class MainWindow(QMainWindow):
             stats = f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}  ·  {it.status.capitalize()}"
         self.d_stats.setText(stats)
         self.segmap.set_item(it)
+        hist = self._item_speed.get(it.id)
+        self.d_graph.set_data(list(hist) if hist else [])
+        show_graph = hist is not None
+        self.d_graph.setVisible(show_graph)
+        self.d_graph_lbl.setVisible(show_graph)
         lines = [it.dest or it.url]
         if it.note:
             lines.append(it.note)
@@ -486,6 +603,10 @@ class MainWindow(QMainWindow):
         cat = self.nav_cat.currentItem()
         self.proxy.set_filter(category=cat.data(Qt.UserRole) if cat else "All",
                               status=st.data(Qt.UserRole) if st else None)
+        title = st.text().split("  ")[0] if st else "All downloads"
+        if cat and cat.data(Qt.UserRole) != "All":
+            title += f"  ·  {cat.text()}"
+        self.list_title.setText(title)
 
     # ------------------------------------------------------------ engine events
     def _on_event(self, kind: str, it: Item):

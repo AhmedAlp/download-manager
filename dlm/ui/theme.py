@@ -74,6 +74,12 @@ def stylesheet(theme: str) -> str:
     QTableView::item:selected {{ background: {c['sel']}; }}
     QHeaderView::section {{ background: {c['panel']}; color: {c['muted']}; border: none;
         border-bottom: 1px solid {c['border']}; padding: 8px; font-weight: 600; font-size: 9pt; }}
+    QWidget#StatCard {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 12px; }}
+    QLabel#StatCaption {{ color: {c['muted']}; font-size: 8pt; font-weight: 600; letter-spacing: 1px; }}
+    QLabel#StatValue {{ font-size: 16pt; font-weight: 700; }}
+    QLabel#ListTitle {{ font-size: 12pt; font-weight: 700; padding: 4px 2px; }}
+    QListView#Cards {{ background: transparent; border: none; outline: 0; }}
+    QListView#Cards::item {{ background: transparent; border: none; }}
     QWidget#Details {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 10px; }}
     QStatusBar {{ background: {c['panel']}; border-top: 1px solid {c['border']}; color: {c['muted']}; }}
     QStatusBar QLabel {{ color: {c['muted']}; padding: 0 8px; }}
@@ -100,6 +106,7 @@ def stylesheet(theme: str) -> str:
 
 # Lucide-style 24x24 stroke icons.
 _ICONS = {
+    "dots": '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "play": '<polygon points="7 4 19 12 7 20 7 4"/>',
     "pause": '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
