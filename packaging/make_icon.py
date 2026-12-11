@@ -46,7 +46,7 @@ imgs[-1].save(OUT / "icon-256.png")
 # Installer side banner (164x314 shown at 100% DPI; we render at 2x for sharpness).
 W, H = 328, 628
 banner = Image.new("RGB", (W, H))
-top, bottom = (79, 140, 255), (124, 77, 255)
+top, bottom = (26, 33, 64), (11, 15, 31)
 d = ImageDraw.Draw(banner)
 for y in range(H):
     t = y / (H - 1)

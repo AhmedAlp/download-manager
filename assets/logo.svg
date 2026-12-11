@@ -1,13 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 256">
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f8cff"/>
-      <stop offset="1" stop-color="#7c4dff"/>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a2140"/>
+      <stop offset="1" stop-color="#0b0f1f"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#5ee7ff"/>
+      <stop offset="0.55" stop-color="#4f8cff"/>
+      <stop offset="1" stop-color="#8b5cff"/>
     </linearGradient>
   </defs>
-  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#bg)"/>
-  <path d="M146 34 L72 138 H120 L102 196 L184 96 H134 L150 34 Z" fill="#fff" stroke="#fff" stroke-width="6" stroke-linejoin="round"/>
-  <path d="M70 216 H186" stroke="#fff" stroke-width="16" stroke-linecap="round"/>
+  <rect x="8" y="8" width="240" height="240" rx="60" fill="url(#bg)"/>
+  <rect x="9.5" y="9.5" width="237" height="237" rx="58.5" fill="none" stroke="#ffffff" stroke-opacity="0.08" stroke-width="3"/>
+  <path d="M150 30 L78 132 H122 L106 176 H86 L128 226 L170 176 H150 L180 104 H136 Z" fill="none" stroke="url(#bolt)" stroke-opacity="0.07" stroke-width="40" stroke-linejoin="round"/>
+  <path d="M150 30 L78 132 H122 L106 176 H86 L128 226 L170 176 H150 L180 104 H136 Z" fill="none" stroke="url(#bolt)" stroke-opacity="0.07" stroke-width="32" stroke-linejoin="round"/>
+  <path d="M150 30 L78 132 H122 L106 176 H86 L128 226 L170 176 H150 L180 104 H136 Z" fill="none" stroke="url(#bolt)" stroke-opacity="0.07" stroke-width="24" stroke-linejoin="round"/>
+  <path d="M150 30 L78 132 H122 L106 176 H86 L128 226 L170 176 H150 L180 104 H136 Z" fill="none" stroke="url(#bolt)" stroke-opacity="0.07" stroke-width="16" stroke-linejoin="round"/>
+  <path d="M150 30 L78 132 H122 L106 176 H86 L128 226 L170 176 H150 L180 104 H136 Z" fill="none" stroke="url(#bolt)" stroke-opacity="0.07" stroke-width="8" stroke-linejoin="round"/>
+  <path d="M150 30 L78 132 H122 L106 176 H86 L128 226 L170 176 H150 L180 104 H136 Z" fill="url(#bolt)"/>
   <text x="290" y="150" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="128" font-weight="700" fill="#4f8cff">Barq</text>
   <text x="294" y="208" font-family="Segoe UI, Inter, Helvetica, Arial, sans-serif" font-size="40" font-weight="500" fill="#8b93a5">Download Manager</text>
 </svg>
