@@ -4,7 +4,9 @@ A fast, reliable personal download manager.
 
 ## Status
 
-**Steps 1 and 2 of 4 done** (download engine, video fix, video sites). Command line only for now.
+**Steps 1–3 of 4 done** (download engine, video fix, video sites, full UI).
+
+![DLM main window](docs/screenshot-dark.png)
 
 - Downloads over several connections at once (default 8), and keeps every connection busy until the end by splitting the largest remaining piece.
 - Pause and resume, including after a crash or reboot (progress is saved every second to `<file>.dlm.json`).
@@ -16,9 +18,20 @@ A fast, reliable personal download manager.
 - **Video seeking fix:** every downloaded video is checked, and if skipping forward would freeze or keep loading (index at the end of an MP4, fragmented MP4, MKV/WebM with no index, TS/FLV streams), it is remuxed with ffmpeg. Streams are copied, not re-encoded: no quality loss, takes seconds. The fixed copy is verified against the original before it replaces it.
 - **Video sites:** YouTube and ~1800 other sites through yt-dlp, with quality choice, audio-only (MP3), subtitles, playlists, and browser login cookies.
 
-Next: the full UI, then the browser extension (Chrome, Brave, Edge, Firefox) and installer.
+- **App window:** dark and light themes, sidebar filters (Downloading, Completed, Unfinished, Failed) and categories, search, live speed and time left, a per-connection map of each download, right-click menu (open, show in folder, resume, pause, download again, fix video, per-download speed limit, copy link, delete), drag-and-drop links, Ctrl+V to paste a link, "Add many" for batch links with `[01-20]` ranges.
+- **Queue and scheduler:** how many downloads run at once, overall speed limit from the status bar, start and stop times by day, sleep or shut down when everything finishes.
+- **Tray:** keeps running in the system tray, notifies on finish or failure, offers to download links you copy, can start with Windows.
 
-## Try it
+Next: the browser extension (Chrome, Brave, Edge, Firefox) and a Windows installer.
+
+## Run the app
+
+```
+pip install -r requirements.txt
+python -m dlm
+```
+
+## Command line
 
 ```
 pip install -r requirements.txt

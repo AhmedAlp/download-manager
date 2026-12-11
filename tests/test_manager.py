@@ -1,0 +1,65 @@
+import time
+from pathlib import Path
+
+from dlm.core.manager import DownloadManager
+from dlm.core.settings import Settings
+
+
+def wait_for(cond, timeout=20):
+    end = time.time() + timeout
+    while time.time() < end:
+        if cond():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_queue_pause_resume_and_persist(server, tmp_path, monkeypatch):
+    monkeypatch.setenv("DLM_HOME", str(tmp_path / "home"))
+    s = Settings(download_dir=str(tmp_path / "dl"), max_active=1)
+    m = DownloadManager(s, db_path=tmp_path / "db.json")
+    m.start()
+    server.delay = 0.05
+    a = m.add(server.url)
+    b = m.add(server.url)
+    assert wait_for(lambda: a.status == "downloading" and a.downloaded > 0)
+    assert b.status == "queued"  # max_active=1
+    m.pause(a.id)
+    assert wait_for(lambda: a.status == "paused")
+    assert wait_for(lambda: b.status == "downloading")
+    server.delay = 0
+    m.resume(a.id)
+    assert wait_for(lambda: a.status == "completed" and b.status == "completed")
+    assert Path(a.dest).read_bytes() == server.data
+    assert Path(b.dest).read_bytes() == server.data
+    assert a.dest != b.dest
+    assert Path(a.dest).parent == tmp_path / "dl"  # .bin -> "Other" -> root folder
+    m.shutdown()
+
+    m2 = DownloadManager(s, db_path=tmp_path / "db.json")
+    assert {i.status for i in m2.items.values()} == {"completed"}
+
+
+def test_category_folder(server, tmp_path, monkeypatch):
+    monkeypatch.setenv("DLM_HOME", str(tmp_path / "home"))
+    server.disposition = 'attachment; filename="clip.zip"'
+    m = DownloadManager(Settings(download_dir=str(tmp_path / "dl")), db_path=tmp_path / "db.json")
+    m.start()
+    it = m.add(server.url)
+    assert wait_for(lambda: it.status == "completed")
+    assert Path(it.dest) == tmp_path / "dl" / "Compressed" / "clip.zip"
+    m.remove(it.id, delete_file=True)
+    assert wait_for(lambda: not Path(it.dest).exists())
+    m.shutdown()
+
+
+def test_many_adds_start_each_item_once(server, tmp_path, monkeypatch):
+    monkeypatch.setenv("DLM_HOME", str(tmp_path / "home"))
+    server.data = server.data[:300_000]
+    m = DownloadManager(Settings(download_dir=str(tmp_path / "dl"), max_active=2), db_path=tmp_path / "db.json")
+    m.start()
+    items = [m.add(server.url.replace("test%20file", f"file{i}")) for i in range(6)]
+    assert wait_for(lambda: all(i.status == "completed" for i in items))
+    names = sorted(p.name for p in (tmp_path / "dl").iterdir())
+    assert names == [f"file{i}.bin" for i in range(6)]
+    m.shutdown()

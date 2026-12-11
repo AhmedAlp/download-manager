@@ -82,6 +82,8 @@ class Downloader:
         headers: dict[str, str] | None = None,
         on_progress: ProgressCallback | None = None,
         timeout: float = 30.0,
+        global_limiter: RateLimiter | None = None,
+        dir_resolver: Callable[[str], str | Path] | None = None,
     ):
         self.url = url
         self.dest_dir = Path(dest_dir)
@@ -89,6 +91,8 @@ class Downloader:
         self.connections = max(1, connections)
         self.max_retries = max_retries
         self.limiter = RateLimiter(speed_limit)
+        self.global_limiter = global_limiter  # shared by all downloads (app-wide speed limit)
+        self.dir_resolver = dir_resolver  # picks the folder once the file name is known
         self.checksum = checksum
         self.headers = {"User-Agent": USER_AGENT, **(headers or {})}
         self.on_progress = on_progress
@@ -112,7 +116,8 @@ class Downloader:
     @classmethod
     def from_state_file(cls, path: str | Path, **kw) -> "Downloader":
         st = DownloadState.load(path)
-        d = cls(st.url, Path(st.dest).parent, Path(st.dest).name, checksum=st.checksum, **kw)
+        kw.setdefault("checksum", st.checksum)
+        d = cls(st.url, Path(st.dest).parent, Path(st.dest).name, **kw)
         d.state = st
         return d
 
@@ -195,6 +200,8 @@ class Downloader:
         st.last_modified = r.headers.get("last-modified")
         if not st.dest:
             name = self.filename or filename_from_response(str(r.url), r.headers)
+            if self.dir_resolver:
+                self.dest_dir = Path(self.dir_resolver(name))
             self.dest_dir.mkdir(parents=True, exist_ok=True)
             st.dest = str(unique_path(self.dest_dir / name))
         st.segments = self._plan_segments(total, st.accepts_ranges)
@@ -375,6 +382,8 @@ class Downloader:
                         break  # segment was shortened by a dynamic split
                     chunk = chunk[:remaining]
                 await self.limiter.acquire(len(chunk))
+                if self.global_limiter:
+                    await self.global_limiter.acquire(len(chunk))
                 buf += chunk
                 if len(buf) >= WRITE_BUFFER:
                     self._flush_buf(seg, buf_start, buf)
@@ -442,3 +451,29 @@ def file_hash(path: Path, algo: str = "sha256") -> str:
         for block in iter(lambda: f.read(1 << 20), b""):
             h.update(block)
     return h.hexdigest()
+
+
+@dataclass
+class RemoteInfo:
+    url: str  # final URL after redirects
+    filename: str
+    size: int  # -1 if unknown
+    resumable: bool
+    content_type: str
+
+
+async def probe_url(url: str, headers: dict[str, str] | None = None, timeout: float = 20.0) -> RemoteInfo:
+    """Look up file name, size and resume support without downloading (for the Add dialog)."""
+    async with httpx.AsyncClient(follow_redirects=True, timeout=timeout,
+                                 headers={"User-Agent": USER_AGENT, **(headers or {})}) as c:
+        async with c.stream("GET", url, headers={"Range": "bytes=0-0"}) as r:
+            r.raise_for_status()
+            size, resumable = -1, False
+            if r.status_code == 206 and "content-range" in r.headers:
+                resumable = True
+                t = r.headers["content-range"].rsplit("/", 1)[-1]
+                size = int(t) if t.isdigit() else -1
+            elif "content-length" in r.headers:
+                size = int(r.headers["content-length"])
+            return RemoteInfo(str(r.url), filename_from_response(str(r.url), r.headers), size, resumable,
+                              r.headers.get("content-type", ""))

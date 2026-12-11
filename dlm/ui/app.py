@@ -1,0 +1,76 @@
+"""GUI entry point. Only one DLM runs at a time: starting it again (or a link from the
+browser extension) is handed to the running window."""
+from __future__ import annotations
+
+import json
+import sys
+
+from PySide6.QtCore import QByteArray, Qt
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtWidgets import QApplication
+
+SERVER_NAME = "dlm-download-manager-single-instance"
+
+
+def send_to_running(msg: dict) -> bool:
+    s = QLocalSocket()
+    s.connectToServer(SERVER_NAME)
+    if not s.waitForConnected(500):
+        return False
+    s.write(QByteArray(json.dumps(msg).encode()))
+    s.flush()
+    s.waitForBytesWritten(1000)
+    s.disconnectFromServer()
+    return True
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    urls = [a for a in argv if a.startswith(("http://", "https://"))]
+    minimized = "--minimized" in argv
+
+    if sys.platform == "win32":
+        import ctypes
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("DLM.DownloadManager")
+        except (AttributeError, OSError):
+            pass
+
+    QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication([sys.argv[0]])
+    app.setApplicationName("DLM")
+    app.setQuitOnLastWindowClosed(False)
+
+    if send_to_running({"cmd": "show", "urls": urls}):
+        return 0  # already running: it will show itself / add the links
+
+    from ..core.manager import DownloadManager
+    from .main_window import MainWindow
+
+    manager = DownloadManager()
+    manager.start()
+    win = MainWindow(manager)
+
+    server = QLocalServer()
+    QLocalServer.removeServer(SERVER_NAME)
+    server.listen(SERVER_NAME)
+
+    def on_conn():
+        sock = server.nextPendingConnection()
+
+        def read():
+            try:
+                msg = json.loads(bytes(sock.readAll()).decode() or "{}")
+            except ValueError:
+                return
+            win.show_normal()
+            for u in msg.get("urls", []):
+                win.add_download(u)
+        sock.readyRead.connect(read)
+    server.newConnection.connect(on_conn)
+
+    if not minimized:
+        win.show()
+    for u in urls:
+        win.add_download(u)
+    return app.exec()

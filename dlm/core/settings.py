@@ -1,0 +1,91 @@
+"""App settings, stored as JSON in %APPDATA%\\DLM (or ~/.config/dlm elsewhere)."""
+from __future__ import annotations
+
+import json
+import os
+import sys
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+
+def app_dir() -> Path:
+    if sys.platform == "win32":
+        base = Path(os.environ.get("APPDATA", Path.home() / "AppData" / "Roaming"))
+        d = base / "DLM"
+    else:
+        d = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "dlm"
+    if os.environ.get("DLM_HOME"):
+        d = Path(os.environ["DLM_HOME"])
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def default_download_dir() -> str:
+    return str(Path.home() / "Downloads")
+
+
+CATEGORIES: dict[str, set[str]] = {
+    "Video": {".mp4", ".mkv", ".webm", ".avi", ".mov", ".m4v", ".wmv", ".flv", ".ts", ".3gp", ".mpg", ".mpeg"},
+    "Music": {".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma"},
+    "Documents": {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".epub", ".csv", ".rtf"},
+    "Compressed": {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso"},
+    "Programs": {".exe", ".msi", ".msix", ".apk", ".bat", ".appx"},
+    "Images": {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".heic"},
+}
+
+
+def category_for(filename: str) -> str:
+    ext = Path(filename).suffix.lower()
+    for cat, exts in CATEGORIES.items():
+        if ext in exts:
+            return cat
+    return "Other"
+
+
+@dataclass
+class Settings:
+    download_dir: str = field(default_factory=default_download_dir)
+    sort_into_category_folders: bool = True
+    connections: int = 8
+    max_active: int = 3
+    global_speed_limit: int = 0  # bytes/sec, 0 = unlimited
+    fix_videos: bool = True
+    convert_ts_to_mp4: bool = True
+    video_quality: int = 1080  # 0 = best available
+    theme: str = "dark"  # dark | light
+    watch_clipboard: bool = True
+    notify_on_complete: bool = True
+    minimize_to_tray: bool = True
+    start_with_windows: bool = False
+    ask_where_to_save: bool = False
+    browser_port: int = 51945
+    schedule_enabled: bool = False
+    schedule_start: str = "02:00"
+    schedule_stop: str = "08:00"
+    schedule_days: list[int] = field(default_factory=lambda: list(range(7)))  # 0 = Monday
+    when_queue_done: str = "nothing"  # nothing | sleep | shutdown
+    cookies_from_browser: str = ""  # chrome | edge | firefox | brave | ""
+
+    @classmethod
+    def load(cls) -> "Settings":
+        p = app_dir() / "settings.json"
+        if p.exists():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                known = {f.name for f in fields(cls)}
+                return cls(**{k: v for k, v in data.items() if k in known})
+            except (ValueError, TypeError):
+                pass
+        return cls()
+
+    def save(self) -> None:
+        p = app_dir() / "settings.json"
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+        os.replace(tmp, p)
+
+    def folder_for(self, filename: str) -> str:
+        if not self.sort_into_category_folders:
+            return self.download_dir
+        cat = category_for(filename)
+        return self.download_dir if cat == "Other" else str(Path(self.download_dir) / cat)
