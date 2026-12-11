@@ -471,6 +471,8 @@ class MainWindow(QMainWindow):
         elif name == "play":
             if it.status == "completed":
                 self.open_file(it)
+            elif it.link_expired:
+                self.refresh_link(it)
             else:
                 self.m.resume(it.id)
         elif name == "folder":
@@ -759,6 +761,9 @@ class MainWindow(QMainWindow):
             m.addAction(icon("play", c["text"], 16), "Resume", self.resume_selected)
         if any(i.status in ("downloading", "queued") for i in sel):
             m.addAction(icon("pause", c["text"], 16), "Pause", self.pause_selected)
+        if it.status == "failed" and it.kind == "direct":
+            m.addAction(icon("link", c["text"], 16), "Refresh link (continue with a new link)…",
+                        lambda: self.refresh_link(it))
         m.addAction(icon("refresh", c["text"], 16), "Download again",
                     lambda: [self.m.redownload(i.id) for i in sel])
         if it.status == "completed" and it.category == "Video":
@@ -793,6 +798,10 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction("Properties", lambda: PropertiesDialog(it, self).exec())
         m.exec(self.table.viewport().mapToGlobal(pos))
+
+    def refresh_link(self, it):
+        from .dialogs import RefreshLinkDialog
+        RefreshLinkDialog(self.m, it, self).exec()
 
     def open_history(self):
         from .dialogs import HistoryDialog

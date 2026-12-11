@@ -175,6 +175,9 @@ class CardDelegate(QStyledItemDelegate):
                      f"{it.active_conns} connections" if it.active_conns > 1 else ""]
         elif it.status == "completed":
             parts = [fmt.size(it.size), fmt.when(it.completed_at), it.note if it.note.startswith("Video fixed") else ""]
+        elif it.status == "failed" and it.link_expired:
+            parts = [f"{fmt.size(it.downloaded)} of {fmt.size(it.size)}" if it.size > 0 else "",
+                     "Link expired: press ▶ to continue with a new link"]
         elif it.status == "failed":
             parts = [it.error[:140] or "Failed"]
         elif it.status == "paused":

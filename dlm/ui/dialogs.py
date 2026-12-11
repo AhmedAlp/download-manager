@@ -47,6 +47,11 @@ def run_bg(coro_fn, on_done):
     return bridge  # keep a reference
 
 
+async def _wait(fut):
+    """Await a concurrent.futures.Future (e.g. work running on the download engine's loop)."""
+    return await asyncio.wrap_future(fut)
+
+
 def folder_row(parent: QWidget, edit: QLineEdit) -> QHBoxLayout:
     row = QHBoxLayout()
     row.addWidget(edit, 1)
@@ -126,6 +131,21 @@ class AddDialog(QDialog):
         self.dup.setVisible(False)
         lay.addWidget(self.dup)
         self._dup = None
+
+        # "This is the expired download X": continue it instead of starting over
+        self.relink = QWidget(objectName="Warn")
+        self.relink.setAttribute(Qt.WA_StyledBackground, True)
+        rl = QHBoxLayout(self.relink)
+        rl.setContentsMargins(12, 8, 8, 8)
+        self.relink_text = QLabel("")
+        self.relink_text.setWordWrap(True)
+        rl.addWidget(self.relink_text, 1)
+        self.relink_btn = QPushButton("Continue that download", objectName="Primary")
+        self.relink_btn.clicked.connect(self._do_relink)
+        rl.addWidget(self.relink_btn)
+        self.relink.setVisible(False)
+        lay.addWidget(self.relink)
+        self._relink_item = None
 
         # Quality chips (video sites)
         self.quality_box = QWidget()
@@ -355,6 +375,7 @@ class AddDialog(QDialog):
         self._is_site = bool(url) and (is_supported_site(url) or is_stream_manifest(url)
                                        or (self.forced_kind == "site" and url == self._initial_url))
         self.quality_box.setVisible(False)
+        self.relink.setVisible(False)
         self.subs.clear()
         if not url.lower().startswith(("http://", "https://")):
             self.title.setText("Paste a link to download")
@@ -426,6 +447,7 @@ class AddDialog(QDialog):
                 self._lookup_site(url)
                 return
             name = self.name.text() or res.filename
+            self._offer_relink(res.filename, res.size)
             self.title.setText(name)
             if not self.name.text():
                 self.name.setPlaceholderText(res.filename)
@@ -439,6 +461,35 @@ class AddDialog(QDialog):
         if self.cookies:
             headers["Cookie"] = self.cookies
         self._bridges.append(run_bg(lambda: probe_url(url, headers), show))
+
+    def _offer_relink(self, filename: str, size: int):
+        it = self.m.find_expired_match(filename, size)
+        self._relink_item = it
+        self.relink.setVisible(bool(it))
+        if it:
+            have = fmt.size(it.downloaded) if it.downloaded > 0 else "part"
+            self.relink_text.setText(f"<b>This is the download whose link expired</b> ({have} already saved). "
+                                     "Continue it with this new link instead of starting over?")
+            self.adjustSize()
+
+    def _do_relink(self):
+        it = self._relink_item
+        if not it:
+            return
+        self.relink_btn.setEnabled(False)
+        self._set_status("Checking that it's the same file…")
+        fut = self.m.refresh_link(it.id, self.url.text().strip(), self.referer, self.cookies)
+
+        def done(reason):
+            self.relink_btn.setEnabled(True)
+            if isinstance(reason, Exception):
+                reason = str(reason)
+            if reason:
+                self._set_status(f"Can't continue that download: {reason}", "warn")
+                self.relink.setVisible(False)
+            else:
+                self.accept()
+        self._bridges.append(run_bg(lambda: _wait(fut), done))
 
     def _check_duplicate(self, url: str):
         d = self.m.find_duplicate(url)
@@ -1016,3 +1067,77 @@ class QueueDialog(QDialog):
         q.stop = self.stop_t.time().toString("HH:mm")
         q.days = [i for i, cb in enumerate(self.days) if cb.isChecked()]
         self.accept()
+
+
+class RefreshLinkDialog(QDialog):
+    """Continue a download whose link expired, using a fresh link to the same file."""
+
+    def __init__(self, manager: DownloadManager, item: Item, parent=None):
+        super().__init__(parent)
+        self.m, self.it = manager, item
+        self.setWindowTitle("Continue with a new link")
+        self.setMinimumWidth(560)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 18, 20, 16)
+        lay.setSpacing(10)
+        lay.addWidget(QLabel("Continue with a new link", objectName="Big"))
+        done = f"{fmt.size(item.downloaded)} of {fmt.size(item.size)}" if item.size > 0 else "part of it"
+        txt = QLabel(
+            f"<b>{item.filename or item.url}</b> stopped because its download link expired "
+            f"({done} is already saved).<br><br>"
+            "1. Open the page you downloaded it from and click its download button again. "
+            "Barq notices it's the same file and offers to continue.<br>"
+            "2. Or copy the new link and paste it here.")
+        txt.setWordWrap(True)
+        lay.addWidget(txt)
+        self.url = QLineEdit()
+        self.url.setPlaceholderText("Paste the new download link")
+        from PySide6.QtGui import QGuiApplication
+        clip = QGuiApplication.clipboard().text().strip()
+        if clip.startswith(("http://", "https://")) and clip != item.url and "\n" not in clip:
+            self.url.setText(clip)
+        lay.addWidget(self.url)
+        self.status = QLabel("")
+        self.status.setWordWrap(True)
+        lay.addWidget(self.status)
+        btns = QHBoxLayout()
+        page = item.referer or item.url.split("/", 3)[0] + "//" + item.url.split("/", 3)[2]
+        open_page = QPushButton("Open the download page")
+        open_page.setToolTip(page)
+        open_page.clicked.connect(lambda: self._open(page))
+        btns.addWidget(open_page)
+        btns.addStretch()
+        cancel = QPushButton("Cancel")
+        cancel.clicked.connect(self.reject)
+        self.go = QPushButton("Continue download", objectName="Primary")
+        self.go.setDefault(True)
+        self.go.clicked.connect(self._go)
+        btns.addWidget(cancel)
+        btns.addWidget(self.go)
+        lay.addLayout(btns)
+        self._bridges = []
+
+    def _open(self, url: str):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl(url))
+        self.reject()
+
+    def _go(self):
+        url = self.url.text().strip()
+        if not url.startswith(("http://", "https://")):
+            self.status.setText("Paste a link that starts with http:// or https://")
+            return
+        self.go.setEnabled(False)
+        self.status.setText("Checking that it's the same file…")
+        fut = self.m.refresh_link(self.it.id, url)
+
+        def done(reason):
+            self.go.setEnabled(True)
+            if isinstance(reason, Exception):
+                reason = str(reason)
+            if reason:
+                self.status.setText(f"Can't continue with this link: {reason}")
+            else:
+                self.accept()
+        self._bridges.append(run_bg(lambda: _wait(fut), done))

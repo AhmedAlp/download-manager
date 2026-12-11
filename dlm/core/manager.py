@@ -65,6 +65,11 @@ class Item:
         return category_for(self.filename or self.url.split("?")[0])
 
     @property
+    def link_expired(self) -> bool:
+        from ..engine.relink import is_expired_error
+        return self.status == Status.FAILED.value and self.kind == "direct" and is_expired_error(self.error)
+
+    @property
     def eta(self) -> float | None:
         if self.size <= 0 or self.speed <= 0:
             return None
@@ -342,6 +347,53 @@ class DownloadManager:
             self._dirty = True
             self._pump()
         self._call(go)
+
+    # ------------------------------------------------------------ expired links
+    def find_expired_match(self, filename: str, size: int) -> Item | None:
+        """A download that stopped because its link expired and looks like this file."""
+        from ..engine.naming import sanitize
+        name = sanitize(filename or "").lower()
+        for it in sorted(self.items.values(), key=lambda i: -i.added_at):
+            if not it.link_expired:
+                continue
+            same_name = name and sanitize(it.filename or "").lower() == name
+            if same_name and (size <= 0 or it.size <= 0 or size == it.size):
+                return it
+        return None
+
+    def refresh_link(self, item_id: str, new_url: str, referer: str = "", cookies: str = ""):
+        """Continue a download from a fresh link. Returns a concurrent future: result() is ""
+        on success or the reason it can't be used."""
+        async def go() -> str:
+            from ..engine.relink import RelinkError, relink
+            it = self.items.get(item_id)
+            if not it:
+                return "That download is gone"
+            if it.id in self._tasks:
+                return "That download is still running"
+            headers = {}
+            if referer or it.referer:
+                headers["Referer"] = referer or it.referer
+            if cookies or it.cookies:
+                headers["Cookie"] = cookies or it.cookies
+            state = Path(it.dest + ".dlm.json") if it.dest else None
+            if state and state.exists():
+                try:
+                    await relink(state, new_url, headers)
+                except RelinkError as e:
+                    return str(e)
+            it.url = new_url
+            if referer:
+                it.referer = referer
+            if cookies:
+                it.cookies = cookies
+            it.status, it.error = Status.QUEUED.value, ""
+            it.note = "Continuing with a fresh link"
+            self._dirty = True
+            self._emit("updated", it)
+            self._pump()
+            return ""
+        return asyncio.run_coroutine_threadsafe(go(), self._loop)
 
     def ordered(self) -> list[Item]:
         """All items in queue order (what starts first)."""
