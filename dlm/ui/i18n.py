@@ -24,6 +24,17 @@ def system_language() -> str:
     return code if code in LANGUAGES else "en"
 
 
+def _load(code: str) -> dict:
+    # Plain imports (not importlib), so the Windows build always packs the language tables.
+    if code == "ar":
+        from .lang import ar as mod
+    elif code == "tr":
+        from .lang import tr as mod
+    else:
+        mod = importlib.import_module(f"dlm.ui.lang.{code}")
+    return mod.STRINGS
+
+
 def set_language(code: str) -> str:
     """Switch the interface language ("auto" = the Windows language). Returns the code used."""
     global _lang, _table
@@ -32,7 +43,7 @@ def set_language(code: str) -> str:
     if code not in LANGUAGES:
         code = "en"
     _lang = code
-    _table = {} if code == "en" else importlib.import_module(f"dlm.ui.lang.{code}").STRINGS
+    _table = {} if code == "en" else _load(code)
     global _patterns
     _patterns = None
     return code
