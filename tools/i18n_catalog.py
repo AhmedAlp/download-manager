@@ -44,6 +44,8 @@ EXTRA = [
     "That's a different file ({name}, {size} bytes instead of {expected})",
     "The new link sends different data, so it isn't the same file",
     "The new link doesn't work either (HTTP {code})", "That download is still running",
+    "This site isn't supported and no video was found on the page. "
+    "Play the video in your browser, then use the Barq button on it.",
 ]
 
 

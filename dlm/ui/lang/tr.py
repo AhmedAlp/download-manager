@@ -335,4 +335,7 @@ STRINGS = {
     "The new link sends different data, so it isn't the same file": "Yeni bağlantı farklı veri gönderiyor, yani aynı dosya değil",
     "The new link doesn't work either (HTTP {code})": "Yeni bağlantı da çalışmıyor (HTTP {code})",
     'That download is still running': "O indirme hâlâ sürüyor",
+    "This site isn't supported and no video was found on the page. Play the video in your browser, then use the Barq button on it.": 'Bu site desteklenmiyor ve sayfada video bulunamadı. Videoyu tarayıcıda oynatın, sonra üzerindeki Barq düğmesini kullanın.',
+    'Hide details (right-click a download to show them again)': 'Ayrıntıları gizle (tekrar göstermek için bir indirmeye sağ tıklayın)',
+    'Show details panel': 'Ayrıntılar panelini göster',
 }

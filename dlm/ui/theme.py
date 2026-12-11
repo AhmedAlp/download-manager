@@ -124,6 +124,7 @@ def _stylesheet(theme: str) -> str:
 _ICONS = {
     "dots": '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
+    "x": '<path d="M6 6l12 12M18 6 6 18"/>',
     "play": '<polygon points="7 4 19 12 7 20 7 4"/>',
     "magnet": '<path d="M6 15V9a6 6 0 0 1 12 0v6M6 15h4M14 15h4M6 15v3a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2v-3M14 15v3a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2v-3"/>',
     "eye": '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',

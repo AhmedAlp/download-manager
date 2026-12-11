@@ -49,7 +49,7 @@
 
   function attach() {
     const parent = document.fullscreenElement || document.documentElement;
-    if (host.parentNode !== parent) parent.appendChild(host);
+    if (parent && host.parentNode !== parent) parent.appendChild(host);
   }
   document.addEventListener("fullscreenchange", attach);
 
@@ -195,12 +195,10 @@
     return opts;
   }
 
-  btn.addEventListener("click", async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
+  async function openMenu() {
     if (!target) return;
     const opts = await options();
-    if (opts.length === 1) return send(opts[0]);
+    if (opts.length === 1 && targetKind === "link") return send(opts[0]);
     menu.innerHTML = "";
     let shownDetected = false;
     for (const o of opts) {
@@ -220,7 +218,7 @@
       b.textContent = o.sub || "";
       it.append(a, b);
       it.title = o.url;
-      it.addEventListener("click", (ev) => { ev.stopPropagation(); send(o); });
+      it.__barqOption = o;
       menu.appendChild(it);
     }
     const r = btn.getBoundingClientRect();
@@ -228,11 +226,30 @@
     const w = menu.offsetWidth;
     menu.style.left = `${Math.max(4, Math.min(window.innerWidth - w - 4, r.right - w))}px`;
     menu.style.top = `${Math.min(window.innerHeight - menu.offsetHeight - 4, r.bottom + 6)}px`;
-  }, true);
-  // Stop the page (e.g. YouTube) from treating clicks on our button as clicks on the video.
-  for (const ev of ["mousedown", "mouseup", "pointerdown", "pointerup", "dblclick"]) {
-    btn.addEventListener(ev, (e) => e.stopPropagation(), true);
-    menu.addEventListener(ev, (e) => e.stopPropagation(), true);
+  }
+
+  // Clicks on our button and menu are handled here, on the window, before the page sees them.
+  // Pages with pop-up ads (many video hosts) catch every click to open an ad tab or send you back;
+  // this script runs before the page's own scripts, so its listener comes first and the page
+  // never hears about clicks that are ours.
+  const OWN = ["click", "auxclick", "dblclick", "mousedown", "mouseup", "pointerdown", "pointerup",
+               "touchstart", "touchend", "contextmenu"];
+  for (const type of OWN) {
+    window.addEventListener(type, (e) => {
+      const path = e.composedPath ? e.composedPath() : [];
+      if (!path.includes(host)) return;
+      e.stopImmediatePropagation();
+      if (type !== "click") {
+        if (type === "touchend" || type === "contextmenu") e.preventDefault();
+        return;
+      }
+      e.preventDefault();
+      // The shadow root is closed, so the event path stops at the host: look up what was clicked.
+      const hit = root.elementFromPoint(e.clientX, e.clientY);
+      const item = hit?.closest?.(".item");
+      if (item?.__barqOption) send(item.__barqOption);
+      else if (hit && btn.contains(hit)) openMenu();
+    }, true);
   }
   document.addEventListener("mousedown", (e) => {
     if (!(e.composedPath ? e.composedPath() : []).includes(host)) {

@@ -2,14 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+from urllib.parse import urlsplit
 
 from ..engine.downloader import Progress
 from ..engine.models import Status
 from ..postprocess.video import find_tool
+from .scrape import NOT_SUPPORTED
 
 try:
     import yt_dlp
@@ -84,15 +87,45 @@ def _base_opts() -> dict:
     return opts
 
 
+def _unsupported(e: Exception) -> bool:
+    return "unsupported url" in str(e).lower()
+
+
+def _clean(e: Exception) -> str:
+    return re.sub(r"^(ERROR:\s*)+", "", str(e)).strip()
+
+
+def _scrape(url: str, referer: str | None = None):
+    from .scrape import find_media
+    try:
+        return find_media(url, referer)
+    except Exception:  # noqa: BLE001 - a failed look just means "nothing found"
+        return None
+
+
 async def fetch_info(url: str) -> MediaInfo:
     """Get title and available qualities without downloading (for the UI's quality picker)."""
-    def work():
-        with yt_dlp.YoutubeDL({**_base_opts(), "extract_flat": "in_playlist"}) as ydl:
-            return ydl.extract_info(url, download=False)
+    def work(u=url, headers=None):
+        opts = {**_base_opts(), "extract_flat": "in_playlist"}
+        if headers:
+            opts["http_headers"] = headers
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            return ydl.extract_info(u, download=False)
     try:
         info = await asyncio.to_thread(work)
     except YtDownloadError as e:
-        raise SiteError(str(e)) from e
+        if not _unsupported(e):
+            raise SiteError(_clean(e)) from e
+        found = await asyncio.to_thread(_scrape, url)
+        if not found:
+            raise SiteError(NOT_SUPPORTED) from e
+        try:
+            info = await asyncio.to_thread(work, found.url, {"Referer": found.referer})
+        except YtDownloadError as e2:
+            raise SiteError(_clean(e2)) from e2
+        if found.title and (info.get("extractor_key") or "").lower() in ("generic", ""):
+            info["title"] = found.title
+        info["extractor_key"] = urlsplit(url).netloc.removeprefix("www.")
     if info.get("_type") == "playlist":
         return MediaInfo(info.get("title") or "Playlist", None, None, [], True, len(info.get("entries") or []))
     formats = info.get("formats") or [info]
@@ -284,14 +317,26 @@ class SiteDownloader:
                 ydl.download([self.url])
 
         try:
-            await asyncio.to_thread(work)
-        except (_Paused, YtDownloadError) as e:
+            try:
+                await asyncio.to_thread(work)
+            except YtDownloadError as e:
+                if self._pause.is_set() or not _unsupported(e):
+                    raise
+                # A site yt-dlp doesn't know: look for the video file on the page itself.
+                found = await asyncio.to_thread(_scrape, self.url, self.referer)
+                if not found:
+                    raise SiteError(NOT_SUPPORTED) from e
+                self.url, self.referer = found.url, found.referer
+                if not self.filename and found.title:
+                    self.filename = found.title
+                await asyncio.to_thread(work)
+        except (_Paused, YtDownloadError, SiteError) as e:
             if self._pause.is_set():
                 self.status = Status.PAUSED
                 return self.status
             self.status = Status.FAILED
-            self.error = str(e)
-            raise SiteError(str(e)) from e
+            self.error = _clean(e)
+            raise SiteError(self.error) from e
 
         # Make every video seek instantly (fixes the "+10 seconds keeps loading" problem).
         from ..postprocess.video import VideoFixError, fix_video, is_video

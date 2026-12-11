@@ -13,7 +13,7 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl, Sig
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFrame, QListView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
-                               QSizePolicy, QSplitter, QStatusBar, QSystemTrayIcon, QTableView, QToolBar,
+                               QSizePolicy, QStatusBar, QSystemTrayIcon, QTableView, QToolBar,
                                QToolButton, QVBoxLayout, QWidget)
 
 from ..core.manager import DownloadManager, Item
@@ -41,7 +41,8 @@ class MainWindow(QMainWindow):
         self._quitting = False
         self.setWindowTitle(tr("Barq Download Manager"))
         self.setWindowIcon(app_icon())
-        self.resize(1180, 720)
+        avail = QGuiApplication.primaryScreen().availableGeometry() if QGuiApplication.primaryScreen() else None
+        self.resize(1180, min(820, avail.height() - 40) if avail else 820)
         self.setAcceptDrops(True)
 
         self.events = EngineEvents()
@@ -304,34 +305,40 @@ class MainWindow(QMainWindow):
         top.addWidget(self.d_name, 1)
         self.d_stats = QLabel("", objectName="Muted")
         top.addWidget(self.d_stats)
+        close = QToolButton(objectName="MiniBtn")
+        close.setIcon(icon("x", PALETTES[self.s.theme]["muted"], 16))
+        close.setToolTip(tr("Hide details (right-click a download to show them again)"))
+        close.setAutoRaise(True)
+        close.setCursor(Qt.PointingHandCursor)
+        close.clicked.connect(lambda: self.set_details_shown(False))
+        top.addWidget(close)
         dv.addLayout(top)
-        conn_lbl = QLabel(tr("CONNECTIONS"), objectName="StatCaption")
+        self.d_conn_lbl = conn_lbl = QLabel(tr("CONNECTIONS"), objectName="StatCaption")
         dv.addWidget(conn_lbl)
         self.segmap = SegmentMap(self.s.theme)
         dv.addWidget(self.segmap)
         self.d_graph_lbl = QLabel(tr("SPEED · LAST MINUTE"), objectName="StatCaption")
         dv.addWidget(self.d_graph_lbl)
         self.d_graph = SpeedGraph(self.s.theme)
-        self.d_graph.setFixedHeight(64)
+        self.d_graph.setFixedHeight(52)
         dv.addWidget(self.d_graph)
         self.d_info = QLabel("", objectName="Muted")
         self.d_info.setWordWrap(True)
         self.d_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         dv.addWidget(self.d_info)
         self.details.setVisible(False)
+        # Only as tall as its contents: the list keeps the rest of the window.
+        self.details.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
         self._item_speed: dict[str, deque] = {}
 
-        split = QSplitter(Qt.Vertical)
         holder = QWidget()
         hl = QVBoxLayout(holder)
         hl.setContentsMargins(0, 0, 0, 0)
-        hl.addWidget(self.table)
-        hl.addWidget(self.empty)
-        split.addWidget(holder)
-        split.addWidget(self.details)
-        split.setStretchFactor(0, 1)
-        split.setCollapsible(1, False)
-        cv.addWidget(split, 1)
+        hl.setSpacing(10)
+        hl.addWidget(self.table, 1)
+        hl.addWidget(self.empty, 1)
+        hl.addWidget(self.details, 0)
+        cv.addWidget(holder, 1)
 
         # Status bar
         sb = QStatusBar()
@@ -652,7 +659,7 @@ class MainWindow(QMainWindow):
 
     def _update_details(self):
         sel = self.selected()
-        if len(sel) != 1:
+        if len(sel) != 1 or not self.s.show_details:
             self.details.setVisible(False)
             return
         it = sel[0]
@@ -671,6 +678,10 @@ class MainWindow(QMainWindow):
                      + "  ·  " + tr(STATUS_TEXT.get(it.status, it.status)))
         self.d_stats.setText(stats)
         self.segmap.set_item(it)
+        # Connections bar only for normal file downloads that have started.
+        show_conn = it.kind == "direct" and (it.downloaded > 0 or it.status == "downloading")
+        self.segmap.setVisible(show_conn)
+        self.d_conn_lbl.setVisible(show_conn)
         hist = self._item_speed.get(it.id)
         self.d_graph.set_data(list(hist) if hist else [])
         show_graph = hist is not None
@@ -806,8 +817,16 @@ class MainWindow(QMainWindow):
         m.addAction(icon("trash", c["text"], 16), tr("Remove from list"), lambda: self.delete_selected(False))
         m.addAction(icon("trash", c["err"], 16), tr("Delete file too"), lambda: self.delete_selected(True))
         m.addSeparator()
+        a = m.addAction(tr("Show details panel"), lambda: self.set_details_shown(not self.s.show_details))
+        a.setCheckable(True)
+        a.setChecked(self.s.show_details)
         m.addAction(tr("Properties"), lambda: PropertiesDialog(it, self).exec())
         m.exec(self.table.viewport().mapToGlobal(pos))
+
+    def set_details_shown(self, shown: bool):
+        self.s.show_details = shown
+        self.s.save()
+        self._update_details()
 
     def preview(self, it):
         from .preview import PreviewDialog

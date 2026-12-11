@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Barq Download Manager",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Send downloads, videos and links from your browser to the Barq download manager.",
   "permissions": [
     "activeTab",
@@ -51,7 +51,7 @@
         "content.js"
       ],
       "all_frames": true,
-      "run_at": "document_idle"
+      "run_at": "document_start"
     }
   ]
 }
