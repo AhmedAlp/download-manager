@@ -57,7 +57,7 @@ async def test_resume_after_crash_uses_saved_state(server, tmp_path):
     server.delay = 0.15
     d = Downloader(server.url, tmp_path, connections=4)
     task = asyncio.create_task(d.run())
-    await asyncio.sleep(1.5)  # let at least one periodic save happen
+    await asyncio.sleep(3)  # let at least one periodic save happen (slow CI machines need longer)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task

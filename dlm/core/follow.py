@@ -46,7 +46,7 @@ class Follow:
     url: str
     name: str = ""
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:10])
-    kind: str = ""  # youtube | feed | site (filled in on the first check)
+    kind: str = ""  # youtube | feed | site (filled in on the first check) | page (watch any web page)
     feed_url: str = ""  # YouTube: its RSS feed, found on the first check
     audio_only: bool = False
     max_height: int = -1  # -1 = settings default
@@ -62,6 +62,11 @@ class Follow:
     last_error: str = ""
     seen: list[str] = field(default_factory=list)
     downloads: list[dict] = field(default_factory=list)  # {key, item_id, title, published, dest, at}
+    # "page" follows: watch any web page for new links
+    pattern: str = ""  # only links containing one of these words ("" = the page's main list of links)
+    cookies: str = ""  # sign-in cookies from the browser extension
+    render: str = "auto"  # auto | always | never: open the page in a hidden browser first
+    rendered: bool = False  # the last check needed the hidden browser
 
     @property
     def due(self) -> bool:
@@ -230,8 +235,25 @@ def _ytdlp_list(url: str, limit: int) -> tuple[str, list[Entry], str]:
     return re.sub(r"\s+-\s+Videos$", "", title), entries, info.get("channel_id") or ""
 
 
+def page_entries(f: Follow, limit: int = 300) -> tuple[str, list[Entry]]:
+    """Links on a watched web page that match its filter, in page order."""
+    from .watch import WatchError, normalize, read_page
+    render = "always" if f.render == "auto" and f.rendered else f.render
+    try:
+        title, links, used = read_page(f.url, f.pattern, f.cookies, render)
+        if not links and render == "always" and f.render == "auto":  # the site changed: try plain again
+            title, links, used = read_page(f.url, f.pattern, f.cookies, "auto")
+    except WatchError as e:
+        raise FollowError(str(e)) from e
+    f.rendered = used
+    return title, [Entry(key=normalize(link.url), url=link.url, title=link.title, direct=link.is_file)
+                   for link in links[:limit]]
+
+
 def fetch_entries(f: Follow, limit: int = 30) -> tuple[str, list[Entry]]:
     """Newest uploads of a follow. Updates ``f.kind`` / ``f.feed_url`` the first time."""
+    if f.kind == "page":
+        return page_entries(f)
     if not f.kind:
         f.kind = "youtube" if is_youtube(f.url) else ""
     if f.kind == "youtube":
@@ -435,6 +457,10 @@ class Follower:
     def _download(self, f: Follow, e: Entry):
         from ..engine.naming import sanitize
         opts = dict(dest_dir=self.folder_for(f))
+        if f.kind == "page":  # links from a watched page: open them as that page would
+            opts["referer"] = f.url
+            if f.cookies:
+                opts["cookies"] = f.cookies
         if e.direct:
             ext = os.path.splitext(urlsplit(e.url).path)[1].lower()
             if e.title and re.fullmatch(r"\.[a-z0-9]{2,4}", ext or ""):

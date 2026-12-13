@@ -100,3 +100,8 @@ EXTRA += ["Today", "Yesterday", "Earlier", "Open", "Show in folder", "Copy link"
           "History", "Settings", "Check for updates", "Switch light / dark", "Turn off day groups",
           "Show details panel", "Hide details panel", "Group by day (Today, Yesterday, Earlier)", "Add many links",
           "New download", "Start all", "Stop all", "Select all", "Select finished", "Select failed"]
+
+# Watch any web page (errors from dlm/core/watch.py)
+EXTRA += ["That filter isn't a valid regular expression", "Couldn't open the page: {error}",
+          "No Edge or Chrome found to read pages that are built by scripts", "The page took too long to load",
+          "The hidden browser couldn't open the page", "Never", "Watch a web page for new links…"]

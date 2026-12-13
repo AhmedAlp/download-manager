@@ -7,7 +7,7 @@ import time
 from PySide6.QtCore import QObject, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFormLayout, QHBoxLayout,
-                               QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QSpinBox,
+                               QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox, QPushButton, QSpinBox,
                                QTableWidget, QTableWidgetItem, QVBoxLayout)
 
 from ..core.follow import Follow, FollowError
@@ -15,6 +15,11 @@ from . import format as fmt
 from .dialogs import folder_row
 from .i18n import tr, tr_dynamic
 from .theme import PALETTES, icon
+
+def _alive(w) -> bool:
+    import shiboken6
+    return shiboken6.isValid(w)
+
 
 def _tr(text: str) -> str:
     """Marks a text for translation (translated where it's shown)."""
@@ -32,11 +37,14 @@ class _Signals(QObject):
 
 
 def kind_label(f: Follow) -> str:
-    return {"youtube": tr("YouTube"), "feed": tr("Podcast / RSS"), "site": tr("Channel page")}.get(f.kind, tr("New"))
+    return {"youtube": tr("YouTube"), "feed": tr("Podcast / RSS"), "site": tr("Channel page"),
+            "page": tr("Web page")}.get(f.kind, tr("New"))
 
 
 def rules_text(f: Follow) -> str:
     bits = [tr("Audio only") if f.audio_only else tr("Video")]
+    if f.kind == "page":
+        bits = [tr("links with “{words}”", words=f.pattern) if f.pattern else tr("the page's main list")]
     if f.keep_last:
         bits.append(tr("keeps newest {n}", n=f.keep_last))
     if f.max_age_days:
@@ -46,9 +54,11 @@ def rules_text(f: Follow) -> str:
 
 
 class FollowEditDialog(QDialog):
-    def __init__(self, follower, follow: Follow | None = None, parent=None, url: str = ""):
+    def __init__(self, follower, follow: Follow | None = None, parent=None, url: str = "", page: bool = False,
+                 cookies: str = "", name: str = ""):
         super().__init__(parent)
         self.fol, self.f = follower, follow
+        self._cookies = cookies or (follow.cookies if follow else "")
         new = follow is None
         self.setWindowTitle(tr("Follow a channel or feed") if new else tr("Edit follow"))
         self.setMinimumWidth(560)
@@ -63,11 +73,49 @@ class FollowEditDialog(QDialog):
         form = QFormLayout()
         form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
         form.setVerticalSpacing(10)
-        f = follow or Follow(url=url)
+        f = follow or Follow(url=url, name=name)
+        self.mode = QComboBox()
+        self.mode.addItem(tr("Channel, playlist or feed"), "")
+        self.mode.addItem(tr("Any web page (download new links)"), "page")
+        self.mode.setCurrentIndex(1 if page or f.kind == "page" else 0)
+        self.mode.setEnabled(new)
+        form.addRow(tr("Watch"), self.mode)
         self.url = QLineEdit(f.url)
         self.url.setPlaceholderText(tr("e.g. https://www.youtube.com/@channel, a playlist or a podcast feed"))
         self.url.setReadOnly(not new)
         form.addRow(tr("Link"), self.url)
+        # Web page mode: which links count, and the hidden browser for pages built by scripts
+        self.pattern = QLineEdit(f.pattern)
+        self.pattern.setPlaceholderText(tr("e.g. episode, s02   (empty: the page's main list of links)"))
+        self.test_btn = QPushButton(tr("Test"))
+        self.test_btn.setIcon(icon("search", PALETTES[follower.m.settings.theme]["text"], 16))
+        self.test_btn.clicked.connect(self._test)
+        prow = QHBoxLayout()
+        prow.addWidget(self.pattern, 1)
+        prow.addWidget(self.test_btn)
+        self.pattern_lbl = QLabel(tr("Only links with"))
+        form.addRow(self.pattern_lbl, prow)
+        self.render = QComboBox()
+        for key, label in (("auto", _tr("When the page shows no links (automatic)")),
+                           ("always", _tr("Always (pages built by scripts)")), ("never", _tr("Never"))):
+            self.render.addItem(tr(label), key)
+        self.render.setCurrentIndex(max(0, self.render.findData(f.render)))
+        self.render_lbl = QLabel(tr("Hidden browser"))
+        form.addRow(self.render_lbl, self.render)
+        self.test_out = QListWidget()
+        self.test_out.setFixedHeight(120)
+        self.test_out.setLayoutDirection(Qt.LeftToRight)  # web addresses read left to right
+        c = PALETTES[follower.m.settings.theme]
+        self.test_out.setStyleSheet(f"QListWidget {{ background: {c['panel']}; border: 1px solid {c['border']}; "
+                                    f"border-radius: 8px; color: {c['muted']}; padding: 4px; }}")
+        self.test_out.setVisible(False)
+        self.test_info = QLabel("", objectName="Muted")
+        self.test_info.setWordWrap(True)
+        self.test_info.setVisible(False)
+        form.addRow("", self.test_info)
+        form.addRow("", self.test_out)
+        self._form = form
+        self.mode.currentIndexChanged.connect(self._mode_changed)
         self.name = QLineEdit(f.name)
         self.name.setPlaceholderText(tr("Automatic (the channel's name)"))
         form.addRow(tr("Name"), self.name)
@@ -96,6 +144,7 @@ class FollowEditDialog(QDialog):
         self.interval.setCurrentIndex(max(0, self.interval.findData(f.interval)))
         form.addRow(tr("Check"), self.interval)
         lay.addLayout(form)
+        self.intro = intro
 
         lay.addWidget(QLabel(tr("LIMITS"), objectName="SectionTitle"))
         lim = QFormLayout()
@@ -143,6 +192,73 @@ class FollowEditDialog(QDialog):
         btns.addWidget(cancel)
         btns.addWidget(ok)
         lay.addLayout(btns)
+        self._mode_changed()
+
+    def _page_mode(self) -> bool:
+        return self.mode.currentData() == "page"
+
+    def _mode_changed(self):
+        page = self._page_mode()
+        for w in (self.pattern_lbl, self.pattern, self.test_btn, self.render_lbl, self.render):
+            w.setVisible(page)
+        if not page:
+            self.test_out.setVisible(False)
+            self.test_info.setVisible(False)
+        self.intro.setText(
+            tr("Barq checks the page while it's running and downloads links that weren't there before: "
+               "new episodes, films or files. The first check only remembers what's already on the page.")
+            if page else
+            tr("Barq checks it while it's running and downloads new uploads by themselves. "
+               "Works with YouTube channels and playlists, podcasts, RSS feeds and channel pages "
+               "on most video sites."))
+        self.name.setPlaceholderText(tr("Automatic (the page's title)") if page else
+                                     tr("Automatic (the channel's name)"))
+        if self.f is None:  # on a page, "newest" is a guess: only links added from now on, unless asked
+            self.backfill.setValue(0 if page else 1)
+        self.url.setPlaceholderText(tr("e.g. https://example.com/series/my-show") if page else
+                                    tr("e.g. https://www.youtube.com/@channel, a playlist or a podcast feed"))
+        self.adjustSize()
+
+    def _test(self):
+        url = self.url.text().strip()
+        if not url.lower().startswith(("http://", "https://")):
+            self.err.setText(tr("Please enter a valid link starting with http:// or https://"))
+            self.err.setVisible(True)
+            return
+        from ..core.watch import read_page
+        from .dialogs import run_bg
+        self.err.setVisible(False)
+        self.test_btn.setEnabled(False)
+        self.test_info.setText(tr("Reading the page…"))
+        self.test_info.setVisible(True)
+        pattern, render, cookies = self.pattern.text(), self.render.currentData(), self._cookies
+
+        async def work():
+            import asyncio
+            return await asyncio.to_thread(read_page, url, pattern, cookies, render)
+
+        def done(res):
+            if not _alive(self):
+                return
+            self.test_btn.setEnabled(True)
+            if isinstance(res, Exception):
+                self.test_info.setText(tr("Couldn't read the page: {error}", error=tr_dynamic(str(res))))
+                self.test_out.setVisible(False)
+                return
+            title, links, used = res
+            self._page_title = title
+            msg = tr("{n} links would be watched right now. Only links added after this will download.",
+                     n=len(links))
+            if used:
+                msg += "  " + tr("(read with the hidden browser)")
+            if not links:
+                msg = tr("No matching links on the page. Try other words, or empty the filter.")
+            self.test_info.setText(msg)
+            self.test_out.clear()
+            for link in links[:50]:
+                self.test_out.addItem(f"{link.title}   —   {link.url}")
+            self.test_out.setVisible(bool(links))
+        self._bg = run_bg(work, done)
 
     def _ok(self):
         url = self.url.text().strip()
@@ -152,6 +268,12 @@ class FollowEditDialog(QDialog):
             return
         f = self.f or Follow(url=url)
         f.name = self.name.text().strip() or f.name
+        if self._page_mode():
+            f.kind = "page"
+            f.pattern = self.pattern.text().strip()
+            f.render = self.render.currentData()
+            f.cookies = self._cookies
+            f.name = f.name or getattr(self, "_page_title", "")
         f.audio_only = bool(self.what.currentData())
         f.max_height = self.quality.currentData()
         f.folder = self.folder.text().strip()
@@ -297,8 +419,8 @@ class FollowsDialog(QDialog):
             self.b_check.setEnabled(not self.fol.is_checking(f.id))
 
     # ------------------------------------------------------------ actions
-    def add(self, url: str = ""):
-        if FollowEditDialog(self.fol, None, self, url).exec():
+    def add(self, url: str = "", page: bool = False, cookies: str = "", name: str = ""):
+        if FollowEditDialog(self.fol, None, self, url, page=page, cookies=cookies, name=name).exec():
             self.fill()
 
     def edit(self):

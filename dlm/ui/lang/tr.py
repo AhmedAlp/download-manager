@@ -459,3 +459,34 @@ STRINGS.update({
     "New download": "Yeni indirme",
     "{n} files": "{n} dosya",
 })
+
+# Watch any web page
+STRINGS.update({
+    "Channel, playlist or feed": "Kanal, oynatma listesi veya akış",
+    "Any web page (download new links)": "Herhangi bir web sayfası (yeni bağlantıları indir)",
+    "Watch": "İzle",
+    "e.g. episode, s02   (empty: the page's main list of links)": "ör. bölüm, s02   (boş: sayfanın ana bağlantı listesi)",
+    "Test": "Dene",
+    "Only links with": "Yalnızca şunu içeren bağlantılar",
+    "Hidden browser": "Gizli tarayıcı",
+    "Reading the page…": "Sayfa okunuyor…",
+    "{n} links would be watched right now. Only links added after this will download.": "Şu anda {n} bağlantı izlenecek. Yalnızca bundan sonra eklenen bağlantılar indirilir.",
+    "Web page": "Web sayfası",
+    "links with “{words}”": "“{words}” içeren bağlantılar",
+    "the page's main list": "sayfanın ana listesi",
+    "When the page shows no links (automatic)": "Sayfada bağlantı görünmezse (otomatik)",
+    "Always (pages built by scripts)": "Her zaman (betiklerle oluşturulan sayfalar)",
+    "Barq checks the page while it's running and downloads links that weren't there before: new episodes, films or files. The first check only remembers what's already on the page.": "Barq çalışırken sayfayı denetler ve daha önce olmayan bağlantıları indirir: yeni bölümler, filmler veya dosyalar. İlk denetim yalnızca sayfada zaten olanları hatırlar.",
+    "e.g. https://example.com/series/my-show": "ör. https://example.com/series/my-show",
+    "No matching links on the page. Try other words, or empty the filter.": "Sayfada eşleşen bağlantı yok. Başka sözcükler deneyin veya filtreyi boşaltın.",
+    "Couldn't read the page: {error}": "Sayfa okunamadı: {error}",
+    "(read with the hidden browser)": "(gizli tarayıcıyla okundu)",
+    "That filter isn't a valid regular expression": "Bu filtre geçerli bir düzenli ifade değil",
+    "Couldn't open the page: {error}": "Sayfa açılamadı: {error}",
+    "No Edge or Chrome found to read pages that are built by scripts": "Betiklerle oluşturulan sayfaları okumak için Edge veya Chrome bulunamadı",
+    "The page took too long to load": "Sayfanın yüklenmesi çok uzun sürdü",
+    "The hidden browser couldn't open the page": "Gizli tarayıcı sayfayı açamadı",
+    "Never": "Asla",
+    "Watch a web page for new links…": "Yeni bağlantılar için bir web sayfasını izle…",
+})
+STRINGS["Automatic (the page's title)"] = "Otomatik (sayfanın başlığı)"

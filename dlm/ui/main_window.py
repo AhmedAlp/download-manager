@@ -729,6 +729,8 @@ class MainWindow(QMainWindow):
         a("Select failed", "alert", lambda: self._select_where(lambda i: i.status == "failed"))
         a("Media library", "library", lambda: self.open_library(), "Ctrl+L", "play video music")
         a("Auto-follow", "rss", lambda: self.open_follows(), words="channel feed podcast")
+        a("Watch a web page for new links…", "eye", lambda: self.open_follows("https://", page=True),
+          words="follow series episodes site")
         a("History", "clock", self.open_history, "Ctrl+H")
         a("Compact rows" if not self.s.list_compact else "Larger cards",
           "cards" if self.s.list_compact else "list", lambda: self.set_compact(not self.s.list_compact),
@@ -1534,11 +1536,13 @@ class MainWindow(QMainWindow):
             self.tray.showMessage(tr("New uploads"), tr("New from {name}: downloading now", name=f.name or f.url),
                                   QSystemTrayIcon.Information, 5000)
 
-    def open_follows(self, url: str = ""):
+    def open_follows(self, url: str = "", page: bool = False, cookies: str = "", name: str = ""):
         from .follow import FollowsDialog
+        if page:
+            self.show_normal()
         dlg = FollowsDialog(self.follower, self)
         if url:
-            QTimer.singleShot(0, lambda: dlg.add(url))
+            QTimer.singleShot(0, lambda: dlg.add(url, page=page, cookies=cookies, name=name))
         dlg.exec()
 
     def refresh_link(self, it):
@@ -1670,6 +1674,10 @@ class MainWindow(QMainWindow):
             dlg.setAttribute(Qt.WA_DeleteOnClose)
             self._popups = [d for d in getattr(self, "_popups", []) if _alive(d)] + [dlg]
             bring_to_front(dlg)
+            return
+        if data.get("kind") == "watch" and urls:  # extension: "Watch this page for new links"
+            QTimer.singleShot(0, lambda: self.open_follows(urls[0], page=True, cookies=cookies,
+                                                           name=data.get("title", "") or ""))
             return
         kind = data.get("kind") if data.get("kind") in ("site", "direct") else None
         if data.get("silent"):

@@ -459,3 +459,34 @@ STRINGS.update({
     "New download": "تنزيل جديد",
     "{n} files": "{n} ملفات",
 })
+
+# Watch any web page
+STRINGS.update({
+    "Channel, playlist or feed": "قناة أو قائمة تشغيل أو خلاصة",
+    "Any web page (download new links)": "أي صفحة ويب (تنزيل الروابط الجديدة)",
+    "Watch": "راقب",
+    "e.g. episode, s02   (empty: the page's main list of links)": "مثلًا: episode, s02   (فارغ: قائمة الروابط الرئيسية في الصفحة)",
+    "Test": "اختبار",
+    "Only links with": "فقط الروابط التي تحتوي",
+    "Hidden browser": "متصفح مخفي",
+    "Reading the page…": "جارٍ قراءة الصفحة…",
+    "{n} links would be watched right now. Only links added after this will download.": "ستُراقَب {n} روابط الآن. تُنزَّل فقط الروابط التي تُضاف بعد ذلك.",
+    "Web page": "صفحة ويب",
+    "links with “{words}”": "روابط تحتوي «{words}»",
+    "the page's main list": "القائمة الرئيسية للصفحة",
+    "When the page shows no links (automatic)": "عندما لا تظهر روابط في الصفحة (تلقائي)",
+    "Always (pages built by scripts)": "دائمًا (صفحات تُبنى بالسكربتات)",
+    "Barq checks the page while it's running and downloads links that weren't there before: new episodes, films or files. The first check only remembers what's already on the page.": "يفحص برق الصفحة أثناء عمله وينزّل الروابط التي لم تكن موجودة من قبل: حلقات أو أفلام أو ملفات جديدة. الفحص الأول يتذكر فقط ما هو موجود حاليًا في الصفحة.",
+    "e.g. https://example.com/series/my-show": "مثلًا https://example.com/series/my-show",
+    "No matching links on the page. Try other words, or empty the filter.": "لا توجد روابط مطابقة في الصفحة. جرّب كلمات أخرى أو اترك المرشّح فارغًا.",
+    "Couldn't read the page: {error}": "تعذّرت قراءة الصفحة: {error}",
+    "(read with the hidden browser)": "(قُرئت بالمتصفح المخفي)",
+    "That filter isn't a valid regular expression": "هذا المرشّح ليس تعبيرًا نمطيًا صالحًا",
+    "Couldn't open the page: {error}": "تعذّر فتح الصفحة: {error}",
+    "No Edge or Chrome found to read pages that are built by scripts": "لم يُعثر على Edge أو Chrome لقراءة الصفحات المبنية بالسكربتات",
+    "The page took too long to load": "استغرق تحميل الصفحة وقتًا طويلًا",
+    "The hidden browser couldn't open the page": "تعذّر على المتصفح المخفي فتح الصفحة",
+    "Never": "أبدًا",
+    "Watch a web page for new links…": "راقب صفحة ويب بحثًا عن روابط جديدة…",
+})
+STRINGS["Automatic (the page's title)"] = "تلقائي (عنوان الصفحة)"

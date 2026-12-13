@@ -116,6 +116,7 @@ function createMenus() {
     api.contextMenus.create({ id: "dlm-page", title: "Download video on this page with Barq", contexts: ["page", "frame"] });
     api.contextMenus.create({ id: "dlm-all", title: "Download all links on this page with Barq…", contexts: ["page"] });
     api.contextMenus.create({ id: "dlm-grab", title: "Grab images and videos on this page with Barq…", contexts: ["page", "image", "video"] });
+    api.contextMenus.create({ id: "dlm-watch", title: "Watch this page for new links with Barq…", contexts: ["page"] });
   });
 }
 api.runtime.onInstalled.addListener(createMenus);
@@ -217,6 +218,9 @@ async function handleMenu(info, tab) {
   else if (info.menuItemId === "dlm-grab" && tab?.id != null) {
     const r = await grabPage(tab);
     ok = r.ok || r.count === 0;
+  } else if (info.menuItemId === "dlm-watch") {
+    // Barq checks the page from time to time and downloads links that are new (episodes, files…).
+    ok = await sendToApp({ url: info.pageUrl || tab?.url, referer: "", kind: "watch", title: tab?.title || "" });
   } else if (info.menuItemId === "dlm-all" && tab?.id != null) {
     const links = await allLinks(tab.id);
     if (links.length) ok = await sendToApp({ urls: links, referer, silent: false });
