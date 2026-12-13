@@ -5,7 +5,7 @@ from collections import deque
 
 from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen)
-from PySide6.QtWidgets import QLabel, QStyle, QStyledItemDelegate, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
 
 from ..core.manager import Item
 from . import format as fmt
@@ -21,6 +21,19 @@ TILE_COLORS = {
 
 ROW_H = 74
 COMPACT_H = 46
+GROUP_H = 34
+
+
+def day_group(ts: float) -> str:
+    """Today / Yesterday / Earlier for a time stamp."""
+    from datetime import date, timedelta
+    d = date.fromtimestamp(ts or 0)
+    today = date.today()
+    if d >= today:
+        return "Today"
+    if d == today - timedelta(days=1):
+        return "Yesterday"
+    return "Earlier"
 
 
 def _rounded(p: QPainter, r: QRectF, radius: float, brush, pen=Qt.NoPen):
@@ -36,6 +49,7 @@ class CardDelegate(QStyledItemDelegate):
     """
 
     action = Signal(str, object)
+    group_clicked = Signal(str)  # a day header was clicked: select that day
 
     def __init__(self, parent, theme="dark"):
         super().__init__(parent)
@@ -58,8 +72,89 @@ class CardDelegate(QStyledItemDelegate):
 
     compact = True  # one slim table-like row per download (False: the larger cards)
 
+    grouping = False  # day headers (Today / Yesterday / Earlier) above the first row of each day
+    group_counts: dict = {}
+
     def sizeHint(self, opt, index):
-        return QSize(opt.rect.width(), COMPACT_H if self.compact else ROW_H)
+        h = COMPACT_H if self.compact else ROW_H
+        view = self.parent()
+        w = view.viewport().width() if hasattr(view, "viewport") else opt.rect.width()
+        return QSize(w, h + (GROUP_H if self.group_start(index) else 0))
+
+    # ------------------------------------------------------------ day groups
+    def group_start(self, index) -> str:
+        """The day group's name if this row is the first of its group, else ""."""
+        if not self.grouping:
+            return ""
+        it = index.data(ItemRole)
+        if it is None:
+            return ""
+        g = day_group(it.added_at)
+        if index.row() == 0:
+            return g
+        prev = index.model().index(index.row() - 1, 0).data(ItemRole)
+        return g if prev is None or day_group(prev.added_at) != g else ""
+
+    def _split(self, opt, index):
+        """(option for the row itself, header strip or None)."""
+        g = self.group_start(index)
+        if not g:
+            return opt, None
+        row = QStyleOptionViewItem(opt)
+        row.rect = QRect(opt.rect).adjusted(0, GROUP_H, 0, 0)
+        return row, (g, QRect(opt.rect.x(), opt.rect.y(), opt.rect.width(), GROUP_H))
+
+    def paint(self, p: QPainter, opt, index):
+        row, head = self._split(opt, index)
+        if head:
+            self._paint_group(p, *head)
+        self._paint_row(p, row, index)
+
+    def _paint_group(self, p: QPainter, name: str, r: QRect):
+        c = self.c
+        p.save()
+        p.setRenderHint(QPainter.Antialiasing)
+        rtl = self._rtl()
+        f = QFont(p.font())
+        f.setPointSizeF(max(7.0, f.pointSizeF() - 1))
+        f.setWeight(QFont.Bold)
+        p.setFont(f)
+        label = tr(name).upper() if not rtl else tr(name)
+        n = self.group_counts.get(name)
+        text_r = QRectF(r).adjusted(14, 8, -14, 0)
+        al = Qt.AlignAbsolute | Qt.AlignVCenter | (Qt.AlignRight if rtl else Qt.AlignLeft)
+        p.setPen(QColor(c["text"]))
+        p.drawText(text_r, al, label)
+        w = QFontMetrics(f).horizontalAdvance(label)
+        if n:
+            f2 = QFont(f)
+            f2.setWeight(QFont.Normal)
+            p.setFont(f2)
+            p.setPen(QColor(c["muted"]))
+            cr = text_r.adjusted(0, 0, -(w + 8), 0) if rtl else text_r.adjusted(w + 8, 0, 0, 0)
+            p.drawText(cr, al, str(n))
+            w += 8 + QFontMetrics(f2).horizontalAdvance(str(n))
+        # hairline after the title
+        y = text_r.center().y()
+        p.setPen(QPen(QColor(c["border"]), 1))
+        if rtl:
+            p.drawLine(QPointF(text_r.left(), y), QPointF(text_r.right() - w - 12, y))
+        else:
+            p.drawLine(QPointF(text_r.left() + w + 12, y), QPointF(text_r.right(), y))
+        p.restore()
+
+    def editorEvent(self, event, model, opt, index):
+        row, head = self._split(opt, index)
+        if head and event.type() in (QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+                                     QEvent.MouseButtonDblClick) and head[1].contains(event.position().toPoint()):
+            if event.type() == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                self.group_clicked.emit(head[0])
+            return True  # the header strip is not part of the row
+        return self._editor_row(event, model, row, index)
+
+    def helpEvent(self, event, view, opt, index):
+        row, _head = self._split(opt, index)
+        return self._help_row(event, view, row, index)
 
     # Geometry shared by paint() and editorEvent()
     def _card(self, rect: QRect) -> QRectF:
@@ -250,7 +345,7 @@ class CardDelegate(QStyledItemDelegate):
             x -= size + 6
         return out
 
-    def paint(self, p: QPainter, opt, index):
+    def _paint_row(self, p: QPainter, opt, index):
         it: Item = index.data(ItemRole)
         if it is None:
             return
@@ -389,7 +484,7 @@ class CardDelegate(QStyledItemDelegate):
             parts = [tr(STATUS_TEXT.get(it.status, it.status)), tr_dynamic(it.note)]
         return "   ·   ".join(x for x in parts if x)
 
-    def editorEvent(self, event, model, opt, index):
+    def _editor_row(self, event, model, opt, index):
         it = index.data(ItemRole)
         if it is None:
             return False
@@ -421,7 +516,7 @@ class CardDelegate(QStyledItemDelegate):
                     return True  # don't select / open when pressing an inline button
         return False
 
-    def helpEvent(self, event, view, opt, index):
+    def _help_row(self, event, view, opt, index):
         it = index.data(ItemRole)
         if it is not None:
             for _name, tip, r in self._buttons(opt.rect, it):

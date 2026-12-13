@@ -83,3 +83,62 @@ def test_header_sort_and_bulk_bar(tmp_path, monkeypatch):
     finally:
         w.timer.stop()
         m.shutdown()
+
+
+def test_day_groups_details_drag_and_palette(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from dlm.ui.main_window import MainWindow
+    from dlm.ui.palette import rank
+    from dlm.ui.widgets import day_group
+    app = QApplication.instance() or QApplication([])
+    m = _manager(tmp_path, monkeypatch)
+    w = MainWindow(m)
+    try:
+        now = time.time()
+        assert day_group(now) == "Today" and day_group(now - 86400) == "Yesterday"
+        assert day_group(now - 9 * 86400) == "Earlier"
+        f = tmp_path / "Holiday Trip.mp4"
+        f.write_bytes(b"v")
+        items = []
+        for n, age in (("Holiday Trip.mp4", 0), ("b.zip", 86400), ("c.zip", 9 * 86400)):
+            it = m.add(f"http://127.0.0.1:1/{n}", start=False)
+            it.filename, it.added_at = n, now - age
+            items.append(it)
+        items[0].status, items[0].dest = "completed", str(f)
+        w.show()
+        w._refresh()
+        app.processEvents()
+        assert w.delegate.grouping and w.delegate.group_counts == {"Today": 1, "Yesterday": 1, "Earlier": 1}
+        idx = [w.proxy.index(r, 0) for r in range(3)]
+        assert [w.delegate.group_start(i) for i in idx] == ["Today", "Yesterday", "Earlier"]
+        w._header_sort("name")
+        assert not w.delegate.grouping
+        w._header_sort("added")
+        assert w.delegate.grouping
+        w.set_group_by_day(False)
+        assert not w.delegate.grouping
+        w.set_group_by_day(True)
+
+        # Ctrl+K: words must all match; picking a download selects it and opens the side panel
+        entries = w.palette_entries()
+        found = rank(entries, "holiday")
+        assert found[0].title == "Holiday Trip.mp4" and found[0].kind == "download"
+        assert not [e for e in rank(entries, "hol") if e.kind == "action"]
+        assert rank(entries, "settings")[0].title == "Settings"
+        w.search.setText("zzz")
+        found[0].run()
+        app.processEvents()
+        assert w.search.text() == "" and [i.filename for i in w.selected()] == ["Holiday Trip.mp4"]
+        assert w._details_open and w.details.isVisible()
+
+        # Finished files drag out as files; unfinished ones reorder instead
+        assert w._drag_files(items[0]) == [str(f)]
+        assert w._drag_files(items[1]) == []
+
+        w.open_palette()
+        app.processEvents()
+        assert w._palette.isVisible() and w._palette.list.currentItem() is not None
+        w._palette.reject()
+    finally:
+        w.timer.stop()
+        m.shutdown()

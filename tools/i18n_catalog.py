@@ -91,3 +91,12 @@ if __name__ == "__main__":
 EXTRA += ["Name", "Size", "Speed", "Time left", "Status", "Added", "Move to queue", "Move to folder…",
           "Start these first", "Download again", "Copy links", "Show in folder", "More", "Remove", "Delete files",
           "Resume", "Pause"]
+
+# Day groups, side details panel and the Ctrl+K palette (passed to tr() through variables)
+EXTRA += ["Today", "Yesterday", "Earlier", "Open", "Show in folder", "Copy link", "More", "Status", "Type", "Size",
+          "Website", "Queue", "Added", "Finished", "Saved to", "Automatic", "Compact rows", "Larger cards",
+          "Resume selected", "Pause selected", "Remove selected from list", "Show all downloads",
+          "Show downloading", "Show completed", "Show unfinished", "Show failed", "Media library", "Auto-follow",
+          "History", "Settings", "Check for updates", "Switch light / dark", "Turn off day groups",
+          "Show details panel", "Hide details panel", "Group by day (Today, Yesterday, Earlier)", "Add many links",
+          "New download", "Start all", "Stop all", "Select all", "Select finished", "Select failed"]

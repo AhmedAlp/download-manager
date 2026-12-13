@@ -99,6 +99,15 @@ def _stylesheet(theme: str) -> str:
     QLabel#StatValue {{ font-size: 16pt; font-weight: 700; }}
     QLabel#ListTitle {{ font-size: 12pt; font-weight: 700; padding: 4px 2px; }}
     QListView#Cards {{ background: transparent; border: none; outline: 0; }}
+    QLabel#DetailsName {{ font-size: 11.5pt; font-weight: 700; }}
+    QLabel#DetailsProps {{ font-size: 9pt; }}
+    QToolButton#DetailsBtn {{ background: {c['panel2']}; border: 1px solid {c['border']}; border-radius: 8px;
+        padding: 6px; }}
+    QToolButton#DetailsBtn:hover {{ border-color: {c['accent']}; }}
+    QWidget#Palette {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 14px; }}
+    QLineEdit#PaletteInput {{ background: transparent; border: none; border-bottom: 1px solid {c['border']};
+        border-radius: 0; padding: 12px 14px; font-size: 12pt; }}
+    QListWidget#PaletteList {{ background: transparent; border: none; outline: 0; }}
     QWidget#ListPanel {{ background: {c['panel']}; border: 1px solid {c['border']}; border-radius: 12px; }}
     QWidget#BulkBar {{ background: {c['sel']}; border: 1px solid {c['accent']}; border-radius: 10px; }}
     QLabel#BulkCount {{ font-weight: 700; color: {c['text']}; padding: 0 4px; }}
@@ -140,6 +149,7 @@ _ICONS = {
     "dots": '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
     "plus": '<path d="M12 5v14M5 12h14"/>',
     "x": '<path d="M6 6l12 12M18 6 6 18"/>',
+    "search": '<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>',
     "cards": '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/>',
     "play": '<polygon points="7 4 19 12 7 20 7 4"/>',
     "magnet": '<path d="M6 15V9a6 6 0 0 1 12 0v6M6 15h4M14 15h4M6 15v3a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2v-3M14 15v3a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2v-3"/>',

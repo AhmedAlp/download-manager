@@ -86,6 +86,7 @@ class Settings:
     scan_downloads: bool = True  # check finished files with Microsoft Defender
     show_details: bool = True  # details panel under the list for the selected download
     list_compact: bool = True  # slim table-like rows (False: the larger cards)
+    group_by_day: bool = True  # Today / Yesterday / Earlier headers when the list is sorted by date
     language: str = "auto"  # auto (Windows language) | en | ar | tr
     watch_clipboard: bool = True
     notify_on_complete: bool = True

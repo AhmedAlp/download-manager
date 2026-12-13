@@ -9,8 +9,9 @@ from collections import deque
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QKeySequence
+from PySide6.QtCore import (QEasingCurve, QEvent, QObject, QPoint, QSize, Qt, QTimer, QUrl, QVariantAnimation,
+                            Signal)
+from PySide6.QtGui import QAction, QColor, QDesktopServices, QDrag, QGuiApplication, QKeySequence
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QComboBox, QFrame, QListView, QHBoxLayout, QHeaderView, QLabel, QLineEdit,
                                QListWidget, QListWidgetItem, QMainWindow, QMenu, QMessageBox, QPushButton,
                                QSizePolicy, QStatusBar, QSystemTrayIcon, QTableView, QToolBar,
@@ -21,7 +22,7 @@ from . import format as fmt
 from .dialogs import (AddDialog, BatchDialog, PropertiesDialog, SettingsDialog, extract_urls, set_autostart)
 from .model import (COL_ADDED, COL_ETA, COL_NAME, COL_PROGRESS, COL_SIZE, COL_SPEED, COL_STATUS, CATEGORY_ICON, DownloadModel,
                     FilterProxy, ItemRole, SegmentMap, STATUS_TEXT, display_name)
-from .widgets import CardDelegate, ListHeader, SpeedGraph, StatCard
+from .widgets import CardDelegate, ListHeader, SpeedGraph, StatCard, day_group
 from .front import bring_to_front
 from .theme import PALETTES, app_icon, icon, stylesheet
 from .i18n import queue_name, tr, tr_dynamic
@@ -202,7 +203,7 @@ class MainWindow(QMainWindow):
         for key in ("open_folder", "batch", "history", "library", "follow"):
             tb.widgetForAction(self.actions[key]).setToolButtonStyle(Qt.ToolButtonIconOnly)
         self.search = QLineEdit(objectName="Search")
-        self.search.setPlaceholderText(tr("Search downloads"))
+        self.search.setPlaceholderText(tr("Search downloads  (Ctrl+K: everything)"))
         self.search.setClearButtonEnabled(True)
         self.search.textChanged.connect(lambda t: self.proxy.set_filter(text=t, status="keep"))
         self.theme_btn = QToolButton()
@@ -217,6 +218,11 @@ class MainWindow(QMainWindow):
         self.addAction(paste)
         settings_sc = QAction(self, shortcut=QKeySequence("Ctrl+,"), triggered=self.open_settings)
         self.addAction(settings_sc)
+        palette_sc = QAction(self, shortcut=QKeySequence("Ctrl+K"), triggered=self.open_palette)
+        palette_sc.setShortcutContext(Qt.ApplicationShortcut)
+        self.addAction(palette_sc)
+        find_sc = QAction(self, shortcut=QKeySequence("Ctrl+F"), triggered=lambda: self.search.setFocus())
+        self.addAction(find_sc)
         top = QHBoxLayout()
         top.setSpacing(6)
         tb.setSizePolicy(QSizePolicy.Minimum, QSizePolicy.Fixed)
@@ -276,7 +282,12 @@ class MainWindow(QMainWindow):
         lh.addWidget(self.sort_box)
         self.density_btn = QToolButton(objectName="MiniBtn")
         self.density_btn.setCursor(Qt.PointingHandCursor)
-        self.density_btn.clicked.connect(lambda: self.set_compact(not self.s.list_compact))
+        self.density_btn.setToolTip(tr("View options"))
+        view_menu = QMenu(self)
+        view_menu.aboutToShow.connect(lambda: self._fill_view_menu(view_menu))
+        self.density_btn.setMenu(view_menu)
+        self.density_btn.setPopupMode(QToolButton.InstantPopup)
+        self.density_btn.setStyleSheet("QToolButton::menu-indicator { image: none; width: 0; }")
         lh.addWidget(self.density_btn)
         self.head_normal = QWidget()
         self.head_normal.setLayout(lh)
@@ -304,7 +315,11 @@ class MainWindow(QMainWindow):
         self.table.setModel(self.proxy)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.setMouseTracking(True)
-        self.table.setUniformItemSizes(True)
+        self.table.setUniformItemSizes(False)  # day headers make some rows taller
+        # Keeps a multi-selection when pressing a selected row, so several files can be dragged out together
+        self.table.setDragEnabled(True)
+        self.table.setResizeMode(QListView.Adjust)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.table.setSpacing(0)
         self.table.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -319,6 +334,9 @@ class MainWindow(QMainWindow):
         self.drop_line.setFixedHeight(3)
         self.drop_line.hide()
         self.proxy.sort(COL_ADDED, Qt.DescendingOrder)
+        self.delegate.group_clicked.connect(
+            lambda g: self._select_where(lambda i: day_group(i.added_at) == g))
+        self._group_day = None
         self.table.selectionModel().selectionChanged.connect(lambda *_: self._selection_changed())
         self.list_header = ListHeader(self.table, self.s.theme)
         self.list_header.sort_requested.connect(self._header_sort)
@@ -348,25 +366,48 @@ class MainWindow(QMainWindow):
         ev.addWidget(eb, 0, Qt.AlignCenter)
         ev.addStretch()
 
-        # Details
+        # Details: a panel that slides in at the side of the list
         self.details = QWidget(objectName="Details")
+        self.details.setFixedWidth(0)
         dv = QVBoxLayout(self.details)
-        dv.setContentsMargins(16, 12, 16, 12)
+        dv.setContentsMargins(16, 14, 16, 14)
         dv.setSpacing(8)
         top = QHBoxLayout()
-        self.d_name = QLabel("", objectName="Big")
-        self.d_name.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        top.addWidget(self.d_name, 1)
-        self.d_stats = QLabel("", objectName="Muted")
-        top.addWidget(self.d_stats)
+        self.d_tile = QLabel()
+        self.d_tile.setFixedSize(44, 44)
+        self.d_tile.setAlignment(Qt.AlignCenter)
+        top.addWidget(self.d_tile)
+        top.addStretch()
         close = QToolButton(objectName="MiniBtn")
         close.setIcon(icon("x", PALETTES[self.s.theme]["muted"], 16))
         close.setToolTip(tr("Hide details (right-click a download to show them again)"))
         close.setAutoRaise(True)
         close.setCursor(Qt.PointingHandCursor)
         close.clicked.connect(lambda: self.set_details_shown(False))
-        top.addWidget(close)
+        top.addWidget(close, 0, Qt.AlignTop)
         dv.addLayout(top)
+        self.d_name = QLabel("", objectName="DetailsName")
+        self.d_name.setWordWrap(True)
+        self.d_name.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        dv.addWidget(self.d_name)
+        self.d_stats = QLabel("", objectName="Muted")
+        self.d_stats.setWordWrap(True)
+        dv.addWidget(self.d_stats)
+        acts = QHBoxLayout()
+        acts.setSpacing(6)
+        self.d_btns = {}
+        for key, ico, tip in (("main", "play", "Open"), ("folder", "folder", "Show in folder"),
+                              ("link", "link", "Copy link"), ("more", "dots", "More")):
+            b = QToolButton(objectName="DetailsBtn")
+            b.setProperty("ico", ico)
+            b.setToolTip(tr(tip))
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, k=key: self._details_action(k))
+            self.d_btns[key] = b
+            acts.addWidget(b)
+        acts.addStretch()
+        dv.addLayout(acts)
+        dv.addSpacing(4)
         self.d_conn_lbl = conn_lbl = QLabel(tr("CONNECTIONS"), objectName="StatCaption")
         dv.addWidget(conn_lbl)
         self.segmap = SegmentMap(self.s.theme)
@@ -374,21 +415,40 @@ class MainWindow(QMainWindow):
         self.d_graph_lbl = QLabel(tr("SPEED · LAST MINUTE"), objectName="StatCaption")
         dv.addWidget(self.d_graph_lbl)
         self.d_graph = SpeedGraph(self.s.theme)
-        self.d_graph.setFixedHeight(52)
+        self.d_graph.setFixedHeight(56)
         dv.addWidget(self.d_graph)
+        dv.addWidget(QLabel(tr("INFORMATION"), objectName="StatCaption"))
+        self.d_props = QLabel("", objectName="DetailsProps")
+        self.d_props.setWordWrap(True)
+        self.d_props.setTextFormat(Qt.RichText)
+        self.d_props.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.d_props.setAlignment(Qt.AlignTop)
+        dv.addWidget(self.d_props)
         self.d_info = QLabel("", objectName="Muted")
         self.d_info.setWordWrap(True)
         self.d_info.setTextInteractionFlags(Qt.TextSelectableByMouse)
         dv.addWidget(self.d_info)
+        dv.addStretch()
         self.details.setVisible(False)
-        # Only as tall as its contents: the list keeps the rest of the window.
-        self.details.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Maximum)
+        self._details_anim = QVariantAnimation(self)
+        self._details_anim.valueChanged.connect(lambda v: self.details.setFixedWidth(int(v)))
+        self._details_anim.setDuration(180)
+        self._details_anim.setEasingCurve(QEasingCurve.OutCubic)
+        self._details_anim.finished.connect(self._details_anim_done)
+        self._details_open = False
+        self._details_item = None
         self._item_speed: dict[str, deque] = {}
 
         holder = QWidget()
-        hl = QVBoxLayout(holder)
+        outer = QHBoxLayout(holder)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(10)
+        left = QWidget()
+        hl = QVBoxLayout(left)
         hl.setContentsMargins(0, 0, 0, 0)
         hl.setSpacing(10)
+        outer.addWidget(left, 1)
+        outer.addWidget(self.details, 0)
         self.list_panel = QWidget(objectName="ListPanel")
         lp = QVBoxLayout(self.list_panel)
         lp.setContentsMargins(4, 2, 2, 4)
@@ -397,7 +457,6 @@ class MainWindow(QMainWindow):
         lp.addWidget(self.table, 1)
         hl.addWidget(self.list_panel, 1)
         hl.addWidget(self.empty, 1)
-        hl.addWidget(self.details, 0)
         cv.addWidget(holder, 1)
 
         # Status bar
@@ -492,6 +551,7 @@ class MainWindow(QMainWindow):
     # ----------------------------------------------------------------- refresh
     def _refresh(self):
         self.model.sync()
+        self._update_grouping()
         has = self.model.rowCount() > 0
         self.list_panel.setVisible(has)
         self.empty.setVisible(not has)
@@ -568,6 +628,7 @@ class MainWindow(QMainWindow):
         self.proxy.sort(COL_ADDED if col == "order" else col, order)
         key = {v: k for k, v in HEADER_COLS.items()}.get(col, "")
         self.list_header.set_sort(key, order == Qt.AscendingOrder)
+        self._update_grouping()
 
     def _header_sort(self, key: str):
         col = HEADER_COLS[key]
@@ -584,8 +645,144 @@ class MainWindow(QMainWindow):
         self.sort_box.blockSignals(True)
         self.sort_box.setCurrentIndex(i if i >= 0 else self.sort_box.currentIndex())
         self.sort_box.blockSignals(False)
+        self._update_grouping()
 
     # ------------------------------------------------------ density + selection
+    def _update_grouping(self, force: bool = False):
+        """Day headers only make sense when the list is in date order."""
+        on = (self.s.group_by_day and not self.proxy.by_order and self.proxy.sortColumn() == COL_ADDED)
+        from collections import Counter
+        from datetime import date
+        counts = Counter(day_group(self.proxy.index(r, 0).data(ItemRole).added_at)
+                         for r in range(self.proxy.rowCount())) if on else {}
+        today = date.today()
+        if force or on != self.delegate.grouping or (on and today != self._group_day):
+            self.delegate.grouping = on
+            self._group_day = today
+            self.delegate.group_counts = dict(counts)
+            self.table.doItemsLayout()
+        elif counts != self.delegate.group_counts:
+            self.delegate.group_counts = dict(counts)
+            self.table.viewport().update()
+
+    def set_group_by_day(self, on: bool):
+        self.s.group_by_day = on
+        self.s.save()
+        self._update_grouping(force=True)
+
+    def _fill_view_menu(self, m: QMenu):
+        m.clear()
+        c = PALETTES[self.s.theme]
+        a = m.addAction(icon("list", c["text"], 16), tr("Compact rows"), lambda: self.set_compact(True))
+        a.setCheckable(True)
+        a.setChecked(self.s.list_compact)
+        a = m.addAction(icon("cards", c["text"], 16), tr("Larger cards"), lambda: self.set_compact(False))
+        a.setCheckable(True)
+        a.setChecked(not self.s.list_compact)
+        m.addSeparator()
+        a = m.addAction(tr("Group by day (Today, Yesterday, Earlier)"),
+                        lambda: self.set_group_by_day(not self.s.group_by_day))
+        a.setCheckable(True)
+        a.setChecked(self.s.group_by_day)
+        a = m.addAction(tr("Details panel"), lambda: self.set_details_shown(not self.s.show_details))
+        a.setCheckable(True)
+        a.setChecked(self.s.show_details)
+        m.addSeparator()
+        a = m.addAction(icon("search", c["text"], 16), tr("Search downloads and actions…"), self.open_palette)
+        a.setShortcut(QKeySequence("Ctrl+K"))
+
+    # ---------------------------------------------------------- Ctrl+K palette
+    def open_palette(self):
+        from .palette import CommandPalette
+        if getattr(self, "_palette", None) is not None and _alive(self._palette):
+            return
+        if not self.isVisible() or self.isMinimized():
+            self.show_normal()
+        self._palette = CommandPalette(self.palette_entries(), self, self.s.theme)
+        self._palette.setAttribute(Qt.WA_DeleteOnClose)
+        self._palette.show()
+        self._palette.activateWindow()
+        self._palette.input.setFocus()
+
+    def palette_entries(self):
+        from urllib.parse import urlparse
+        from .palette import Entry
+        from .widgets import TILE_COLORS
+        out = []
+        sel = self.selected()
+
+        def a(title, ic, fn, hint="", words=""):
+            out.append(Entry(tr(title), fn, ic, hint=hint, words=words))
+        a("New download", "plus", lambda: self.add_download(), "Ctrl+N", "add url link")
+        a("Add many links", "list", lambda: self.batch_add(), "Ctrl+Shift+N", "batch")
+        a("Start all", "play", self.m.resume_all, words="resume")
+        a("Stop all", "stop", self.m.pause_all, words="pause")
+        if sel:
+            a("Resume selected", "play", self.resume_selected, "Ctrl+R")
+            a("Pause selected", "pause", self.pause_selected, "Ctrl+P")
+            a("Remove selected from list", "trash", lambda: self.delete_selected(False), "Del")
+        for label, row in (("Show all downloads", 0), ("Show downloading", 1), ("Show completed", 2),
+                           ("Show unfinished", 3), ("Show failed", 4)):
+            a(label, "list", lambda r=row: self.nav_status.setCurrentRow(r), words="filter")
+        a("Select all", "check", self.table.selectAll, "Ctrl+A")
+        a("Select finished", "check", lambda: self._select_where(lambda i: i.status == "completed"))
+        a("Select failed", "alert", lambda: self._select_where(lambda i: i.status == "failed"))
+        a("Media library", "library", lambda: self.open_library(), "Ctrl+L", "play video music")
+        a("Auto-follow", "rss", lambda: self.open_follows(), words="channel feed podcast")
+        a("History", "clock", self.open_history, "Ctrl+H")
+        a("Compact rows" if not self.s.list_compact else "Larger cards",
+          "cards" if self.s.list_compact else "list", lambda: self.set_compact(not self.s.list_compact),
+          words="view density")
+        a("Turn off day groups" if self.s.group_by_day else "Group by day (Today, Yesterday, Earlier)", "clock",
+          lambda: self.set_group_by_day(not self.s.group_by_day), words="view")
+        a("Hide details panel" if self.s.show_details else "Show details panel", "eye",
+          lambda: self.set_details_shown(not self.s.show_details), words="view")
+        a("Switch light / dark", "moon", self.toggle_theme, words="theme")
+        a("Settings", "settings", self.open_settings, "Ctrl+,", "options preferences")
+        a("Check for updates", "refresh", lambda: self.check_updates(True), words="update version")
+        for q in self.m.queues():
+            a(tr("Show queue: {name}", name=queue_name(q)), "list",
+              lambda qid=q.id: self._show_queue(qid), words="queue")
+        c = PALETTES[self.s.theme]
+        for it in sorted(self.m.items.values(), key=lambda i: -i.added_at):
+            host = urlparse(it.referer or it.url).hostname or ""
+            if it.status == "downloading":
+                state = f"{it.percent:.0f}%  ·  {fmt.speed(it.speed)}"
+            else:
+                state = tr(STATUS_TEXT.get(it.status, it.status))
+            sub = "  ·  ".join(x for x in (state, fmt.size(it.size) if it.size > 0 else "", host) if x)
+            out.append(Entry(display_name(it), lambda i=it: self.show_item(i), CATEGORY_ICON.get(it.category, "file"),
+                             sub=sub, hint=fmt.when(it.added_at), kind="download",
+                             color=TILE_COLORS.get(it.category, c["accent"]), words=f"{it.url} {it.category}"))
+        return out
+
+    def _show_queue(self, qid: str):
+        for r in range(self.nav_queue.count()):
+            if self.nav_queue.item(r).data(Qt.UserRole) == qid:
+                self.nav_queue.setCurrentRow(r)
+
+    def show_item(self, it):
+        """Select a download in the list (clearing filters that hide it) and scroll to it."""
+        def find():
+            for r in range(self.proxy.rowCount()):
+                idx = self.proxy.index(r, 0)
+                if idx.data(ItemRole) is it:
+                    return idx
+            return None
+        idx = find()
+        if idx is None:
+            self.search.clear()
+            self.nav_status.setCurrentRow(0)
+            self.nav_cat.setCurrentRow(0)
+            self.nav_queue.setCurrentRow(0)
+            idx = find()
+        if idx is None:
+            return
+        from PySide6.QtCore import QItemSelectionModel
+        self.table.selectionModel().setCurrentIndex(idx, QItemSelectionModel.ClearAndSelect | QItemSelectionModel.Rows)
+        self.table.scrollTo(idx, QAbstractItemView.PositionAtCenter)
+        self.table.setFocus()
+
     def set_compact(self, on: bool):
         self.s.list_compact = on
         self.s.save()
@@ -596,8 +793,7 @@ class MainWindow(QMainWindow):
         c = PALETTES[self.s.theme]
         self.delegate.compact = on
         self.list_header.setVisible(on)
-        self.density_btn.setIcon(icon("cards" if on else "list", c["muted"], 18))
-        self.density_btn.setToolTip(tr("Show larger cards") if on else tr("Show compact rows"))
+        self.density_btn.setIcon(icon("list" if on else "cards", c["muted"], 18))
         self.table.doItemsLayout()
         self.table.viewport().update()
         self.list_header.update()
@@ -812,7 +1008,12 @@ class MainWindow(QMainWindow):
             pos = ev.position().toPoint()
             if not self._drag["on"]:
                 if (pos - self._drag["pos"]).manhattanLength() < 12:
-                    return False
+                    return True  # ours: Qt must not start its own drag
+                files = self._drag_files(self._drag["item"])
+                if files:  # finished files: drag them out to Explorer, the desktop or another app
+                    self._drag = None
+                    self._start_file_drag(files)
+                    return True
                 self._drag["on"] = True
                 self.table.viewport().setCursor(Qt.ClosedHandCursor)
                 i = self.sort_box.findText("Queue order")
@@ -835,6 +1036,46 @@ class MainWindow(QMainWindow):
             self._drop(d["item"], d.get("target", 0))
             return True
         return False
+
+    def _drag_files(self, dragged) -> list[str]:
+        """Files on disk to drag out: the dragged download's, or every selected finished one."""
+        if dragged is None or dragged.status != "completed":
+            return []
+        sel = self.selected()
+        items = sel if dragged in sel else [dragged]
+        return [i.dest for i in items if i.status == "completed" and i.dest and os.path.isfile(i.dest)]
+
+    def _start_file_drag(self, files: list[str]):
+        from PySide6.QtCore import QMimeData
+        mime = QMimeData()
+        mime.setUrls([QUrl.fromLocalFile(f) for f in files])
+        drag = QDrag(self.table)
+        drag.setMimeData(mime)
+        c = PALETTES[self.s.theme]
+        drag.setPixmap(self._drag_badge(files, c))
+        drag.exec(Qt.CopyAction | Qt.MoveAction | Qt.LinkAction, Qt.CopyAction)
+
+    def _drag_badge(self, files, c):
+        from PySide6.QtGui import QFont, QPainter, QPixmap
+        name = os.path.basename(files[0]) if len(files) == 1 else tr("{n} files", n=len(files))
+        f = QFont(self.font())
+        f.setWeight(QFont.DemiBold)
+        w = min(320, self.fontMetrics().horizontalAdvance(name) + 64)
+        pm = QPixmap(w * 2, 40 * 2)
+        pm.setDevicePixelRatio(2)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setBrush(QColor(c["panel"]))
+        p.setPen(QColor(c["accent"]))
+        p.drawRoundedRect(1, 1, w - 2, 38, 10, 10)
+        p.drawPixmap(10, 10, icon("file", c["accent"], 20).pixmap(20, 20))
+        p.setFont(f)
+        p.setPen(QColor(c["text"]))
+        p.drawText(38, 0, w - 46, 40, Qt.AlignVCenter | Qt.AlignLeft,
+                   self.fontMetrics().elidedText(name, Qt.ElideMiddle, w - 48))
+        p.end()
+        return pm
 
     def _drop_row(self, pos) -> tuple[int, int]:
         """Row the dragged items would go before, and where to draw the line."""
@@ -979,13 +1220,57 @@ class MainWindow(QMainWindow):
         self.actions["delete"].setEnabled(bool(sel))
         self.actions["open_folder"].setEnabled(any(i.dest for i in sel))
 
+    DETAILS_W = 320
+
+    def _show_details_panel(self, show: bool):
+        if show == self._details_open:
+            return
+        self._details_open = show
+        self._details_anim.stop()
+        if show:
+            self.details.setVisible(True)
+        self._details_anim.setStartValue(self.details.width() if self.details.isVisible() else 0)
+        self._details_anim.setEndValue(self.DETAILS_W if show else 0)
+        self._details_anim.start()
+
+    def _details_anim_done(self):
+        if not self._details_open:
+            self.details.setVisible(False)
+
+    def _details_action(self, key: str):
+        it = self._details_item
+        if not it or it.id not in self.m.items:
+            return
+        if key == "main":
+            if it.status == "completed":
+                self.open_file(it)
+            elif it.status in ("downloading", "queued", "probing", "verifying"):
+                self.m.pause(it.id)
+            else:
+                self.m.resume(it.id)
+        elif key == "folder":
+            self.reveal(it)
+        elif key == "link":
+            QGuiApplication.clipboard().setText(it.url)
+            self.statusBar().showMessage(tr("Copied {n} link(s)", n=1), 3000)
+        elif key == "more":
+            b = self.d_btns["more"]
+            self._context_menu(self.table.viewport().mapFromGlobal(b.mapToGlobal(b.rect().bottomLeft())))
+
     def _update_details(self):
         sel = self.selected()
         if len(sel) != 1 or not self.s.show_details:
-            self.details.setVisible(False)
+            self._show_details_panel(False)
             return
         it = sel[0]
-        self.details.setVisible(True)
+        self._details_item = it
+        self._show_details_panel(True)
+        c = PALETTES[self.s.theme]
+        from .widgets import TILE_COLORS
+        tc = TILE_COLORS.get(it.category, TILE_COLORS["Other"])
+        q = QColor(tc)
+        self.d_tile.setStyleSheet(f"background: rgba({q.red()},{q.green()},{q.blue()},46); border-radius: 12px;")
+        self.d_tile.setPixmap(icon(CATEGORY_ICON.get(it.category, "file"), tc, 22).pixmap(22, 22))
         self.d_name.setText(display_name(it))
         if it.status == "downloading":
             stats = "  ·  ".join([tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size)),
@@ -999,6 +1284,14 @@ class MainWindow(QMainWindow):
             stats = (tr("{done} of {total}", done=fmt.size(it.downloaded), total=fmt.size(it.size))
                      + "  ·  " + tr(STATUS_TEXT.get(it.status, it.status)))
         self.d_stats.setText(stats)
+        running = it.status in ("downloading", "queued", "probing", "verifying")
+        main_ico, main_tip = (("play", "Open") if it.status == "completed" else
+                              ("pause", "Pause") if running else ("play", "Resume"))
+        self.d_btns["main"].setProperty("ico", main_ico)
+        self.d_btns["main"].setToolTip(tr(main_tip))
+        for b in self.d_btns.values():
+            b.setIcon(icon(b.property("ico"), c["text"], 18))
+        self.d_btns["folder"].setEnabled(bool(it.dest))
         self.segmap.set_item(it)
         # Connections bar only for normal file downloads that have started.
         show_conn = it.kind == "direct" and (it.downloaded > 0 or it.status == "downloading")
@@ -1009,12 +1302,28 @@ class MainWindow(QMainWindow):
         show_graph = hist is not None
         self.d_graph.setVisible(show_graph)
         self.d_graph_lbl.setVisible(show_graph)
-        lines = [it.dest or it.url]
+        from html import escape
+        from urllib.parse import urlparse
+        rows = [(tr("Status"), tr(STATUS_TEXT.get(it.status, it.status))),
+                (tr("Type"), tr(it.category)),
+                (tr("Size"), fmt.size(it.size) if it.size > 0 else "—"),
+                (tr("Website"), urlparse(it.referer or it.url).hostname or "—"),
+                (tr("Queue"), next((queue_name(q) for q in self.m.queues() if q.id == (it.queue or "main")), "—")),
+                (tr("Added"), fmt.when(it.added_at))]
+        if it.completed_at:
+            rows.append((tr("Finished"), fmt.when(it.completed_at)))
+        rows.append((tr("Saved to"), str(Path(it.dest).parent) if it.dest else it.dest_dir or tr("Automatic")))
+        self.d_props.setText(
+            "<table cellspacing='0' cellpadding='3' width='100%'>" + "".join(
+                f"<tr><td style='color:{c['muted']}; padding-right:10px'>{escape(k)}</td>"
+                f"<td>{escape(str(v))}</td></tr>" for k, v in rows) + "</table>")
+        lines = []
         if it.note:
             lines.append(tr_dynamic(it.note))
         if it.error:
             lines.append(tr("Error: {error}", error=tr_dynamic(it.error)))
         self.d_info.setText("\n".join(lines))
+        self.d_info.setVisible(bool(lines))
 
     # ----------------------------------------------------------------- actions
     def add_download(self, url: str = "", referer: str = "", cookies: str = "", filename: str = "",
