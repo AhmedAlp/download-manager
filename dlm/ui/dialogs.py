@@ -865,8 +865,10 @@ class SettingsDialog(QDialog):
         self.slow_limit.setPlaceholderText("500K")
         self.slow_limit.setMaximumWidth(90)
         self.slow_start = QTimeEdit(QTime.fromString(settings.slow_start, "HH:mm"))
+        self.slow_start.setLayoutDirection(Qt.LeftToRight)  # else Arabic shows mm:HH
         self.slow_start.setDisplayFormat("HH:mm")
         self.slow_stop = QTimeEdit(QTime.fromString(settings.slow_stop, "HH:mm"))
+        self.slow_stop.setLayoutDirection(Qt.LeftToRight)  # else Arabic shows mm:HH
         self.slow_stop.setDisplayFormat("HH:mm")
         srow.addWidget(self.slow_limit)
         srow.addWidget(QLabel(tr("/s from")))
@@ -927,8 +929,10 @@ class SettingsDialog(QDialog):
         self.sched.setChecked(settings.schedule_enabled)
         f.addRow("", self.sched)
         self.start_t = QTimeEdit(QTime.fromString(settings.schedule_start, "HH:mm"))
+        self.start_t.setLayoutDirection(Qt.LeftToRight)  # else Arabic shows mm:HH
         self.start_t.setDisplayFormat("HH:mm")
         self.stop_t = QTimeEdit(QTime.fromString(settings.schedule_stop, "HH:mm"))
+        self.stop_t.setLayoutDirection(Qt.LeftToRight)  # else Arabic shows mm:HH
         self.stop_t.setDisplayFormat("HH:mm")
         f.addRow(tr("Start at"), self.start_t)
         f.addRow(tr("Stop at"), self.stop_t)
@@ -941,7 +945,8 @@ class SettingsDialog(QDialog):
             days.addWidget(cb, 0, i)
         f.addRow(tr("Days"), days)
         self.when_done = QComboBox()
-        for label, val in (("Do nothing", "nothing"), ("Sleep", "sleep"), ("Shut down", "shutdown")):
+        for label, val in (("Do nothing", "nothing"), ("Sleep", "sleep"), ("Shut down", "shutdown"),
+                           ("Restart", "restart")):
             self.when_done.addItem(tr(label), val)
         self.when_done.setCurrentIndex(max(0, self.when_done.findData(settings.when_queue_done)))
         f.addRow(tr("When all downloads finish"), self.when_done)
@@ -1144,8 +1149,10 @@ class QueueDialog(QDialog):
         f.addRow("", self.sched)
         times = QHBoxLayout()
         self.start_t = QTimeEdit(QTime.fromString(queue.start, "HH:mm"))
+        self.start_t.setLayoutDirection(Qt.LeftToRight)  # else Arabic shows mm:HH
         self.start_t.setDisplayFormat("HH:mm")
         self.stop_t = QTimeEdit(QTime.fromString(queue.stop, "HH:mm"))
+        self.stop_t.setLayoutDirection(Qt.LeftToRight)  # else Arabic shows mm:HH
         self.stop_t.setDisplayFormat("HH:mm")
         times.addWidget(self.start_t)
         times.addWidget(QLabel(tr("to")))
@@ -1268,24 +1275,37 @@ class RefreshLinkDialog(QDialog):
 
 
 class PowerCountdown(QDialog):
-    """Everything finished: sleep or shut down after a countdown the person can cancel."""
+    """Last warning before sleep / shut down / restart: a countdown the person can cancel.
 
-    def __init__(self, action: str, parent=None, seconds: int = 60):
+    ``reason`` is "done" (all downloads finished) or "timer" (the shutdown timer ran out)."""
+
+    NOW = {"shutdown": "Shut down now", "sleep": "Sleep now", "restart": "Restart now"}
+    LEFT = {"shutdown": "The computer shuts down in {n} seconds.",
+            "sleep": "The computer goes to sleep in {n} seconds.",
+            "restart": "The computer restarts in {n} seconds."}
+
+    def __init__(self, action: str, parent=None, seconds: int = 60, reason: str = "done"):
         super().__init__(parent)
-        self.setWindowTitle(tr("Downloads finished"))
+        if action not in self.NOW:
+            action = "shutdown"
+        timer = reason == "timer"
+        self.setWindowTitle(tr("Shutdown timer") if timer else tr("Downloads finished"))
         self.setWindowFlag(Qt.WindowStaysOnTopHint)
         self.action, self.left = action, seconds
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(12)
-        lay.addWidget(QLabel(tr("All downloads are finished."), objectName="Big"))
+        lay.addWidget(QLabel(tr("The shutdown timer is up.") if timer else tr("All downloads are finished."),
+                             objectName="Big"))
         self.msg = QLabel()
         lay.addWidget(self.msg)
+        if timer:
+            lay.addWidget(QLabel(tr("Unfinished downloads are kept; resume them next time."), objectName="Muted"))
         row = QHBoxLayout()
         row.addStretch()
         cancel = QPushButton(tr("Cancel"))
         cancel.clicked.connect(self.reject)
-        now = QPushButton(tr("Shut down now") if action == "shutdown" else tr("Sleep now"), objectName="Primary")
+        now = QPushButton(tr(self.NOW[action]), objectName="Primary")
         now.clicked.connect(self.accept)
         row.addWidget(cancel)
         row.addWidget(now)
@@ -1300,9 +1320,7 @@ class PowerCountdown(QDialog):
             self._timer.stop()
             self.accept()
             return
-        text = (tr("The computer shuts down in {n} seconds.", n=self.left) if self.action == "shutdown"
-                else tr("The computer goes to sleep in {n} seconds.", n=self.left))
-        self.msg.setText(text)
+        self.msg.setText(tr(self.LEFT[self.action], n=self.left))
         self.left -= 1
 
 

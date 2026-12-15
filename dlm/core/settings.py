@@ -99,7 +99,9 @@ class Settings:
     schedule_stop: str = "08:00"
     schedule_days: list[int] = field(default_factory=lambda: list(range(7)))  # 0 = Monday
     queues: list[dict] = field(default_factory=list)  # extra queues (see core.queues.Queue)
-    when_queue_done: str = "nothing"  # nothing | sleep | shutdown
+    when_queue_done: str = "nothing"  # nothing | sleep | shutdown | restart
+    power_timer_action: str = ""  # shutdown | sleep | restart on a timer ("" = no timer, see core.power)
+    power_timer_at: float = 0.0  # Unix time the timer runs out
     cookies_from_browser: str = ""  # chrome | edge | firefox | brave | ""
     auto_update: bool = True
     update_token: str = ""  # GitHub token, only needed while the repository is private

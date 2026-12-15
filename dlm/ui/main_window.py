@@ -24,6 +24,8 @@ from .model import (COL_ADDED, COL_ETA, COL_NAME, COL_PROGRESS, COL_SIZE, COL_SP
                     FilterProxy, ItemRole, SegmentMap, STATUS_TEXT, display_name)
 from .widgets import CardDelegate, ListHeader, SpeedGraph, StatCard, day_group
 from .front import bring_to_front
+from .power import AutoShutdownDialog, timer_label
+from ..core import power
 from .theme import PALETTES, app_icon, icon, stylesheet
 from .i18n import queue_name, tr, tr_dynamic
 from . import player as _player  # noqa: F401 - registers the player/library/follow icons
@@ -473,17 +475,28 @@ class MainWindow(QMainWindow):
                            ("10 MB/s", 10 * 1024**2)):
             menu.addAction(tr(label), lambda b=bps: self._set_global_limit(b))
         self.sb_limit.setMenu(menu)
-        # When everything finishes: nothing / sleep / shut down (also in Settings).
+        # Auto shutdown: when everything finishes (also in Settings), after a while, or at a set time.
         self.sb_done = QToolButton()
         self.sb_done.setPopupMode(QToolButton.InstantPopup)
         self.sb_done.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
         dm = QMenu(self.sb_done)
-        for label, val in (("Do nothing", "nothing"), ("Sleep", "sleep"), ("Shut down", "shutdown")):
+        dm.addSection(tr("When all downloads finish"))
+        for label, val in (("Do nothing", "nothing"), ("Sleep", "sleep"), ("Shut down", "shutdown"),
+                           ("Restart", "restart")):
             a = dm.addAction(tr(label), lambda v=val: self._set_when_done(v))
             a.setCheckable(True)
             a.setData(val)
-        dm.aboutToShow.connect(lambda: [a.setChecked(a.data() == self.s.when_queue_done) for a in dm.actions()])
+        dm.addSeparator()
+        dm.addAction(tr("Auto shutdown on a timer…"), self.auto_shutdown)
+        cancel_timer = dm.addAction(tr("Cancel the timer"), self._cancel_power_timer)
+        dm.aboutToShow.connect(lambda: ([a.setChecked(a.data() == self.s.when_queue_done) for a in dm.actions()
+                                         if a.isCheckable()],
+                                        cancel_timer.setVisible(bool(self.s.power_timer_action))))
         self.sb_done.setMenu(dm)
+        if power.is_stale(self.s.power_timer_at):  # its time passed while Barq was closed: don't run it late
+            self.s.power_timer_action, self.s.power_timer_at = "", 0.0
+            self.s.save()
+        self._power_prompt = None
         self._update_done_label()
         sb.addWidget(self.sb_active)
         sb.addPermanentWidget(self.sb_speed)
@@ -499,6 +512,8 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(tr("Start all"), self.m.resume_all)
         m.addAction(tr("Stop all"), self.m.pause_all)
+        m.addSeparator()
+        m.addAction(tr("Auto shutdown…"), self.auto_shutdown)
         m.addSeparator()
         m.addAction(tr("Quit"), self.quit)
         self.tray.setContextMenu(m)
@@ -562,6 +577,7 @@ class MainWindow(QMainWindow):
         self.sb_active.setText(tr("{active} downloading · {queued} queued · {total} total", active=len(active), queued=queued,
                                     total=len(items)))
         self.sb_speed.setText(f"↓ {fmt.speed(total_speed) or '0 B/s'}")
+        self._check_power_timer()
         self.tray.setToolTip(tr("Barq: {n} downloading, {speed}", n=len(active), speed=fmt.speed(total_speed) or tr('idle')))
         self._update_dashboard(items, active, queued, total_speed)
         counts = {None: len(items), "active": len(active) + queued,
@@ -1187,17 +1203,46 @@ class MainWindow(QMainWindow):
         self._update_done_label()
 
     def _update_done_label(self):
-        label = {"sleep": "Sleep", "shutdown": "Shut down"}.get(self.s.when_queue_done, "Do nothing")
-        self.sb_done.setText(" " + tr("When done: {action}", action=tr(label)))
+        self.sb_done.setText(" " + timer_label(self.s))
+
+    def auto_shutdown(self):
+        """Shut down / sleep / restart when downloads finish, after a while, or at a date and time."""
+        self.show_normal()
+        AutoShutdownDialog(self.s, self).exec()
+        self._update_done_label()
+
+    def _cancel_power_timer(self):
+        self.s.power_timer_action, self.s.power_timer_at = "", 0.0
+        self.s.save()
+        self._update_done_label()
+
+    def _check_power_timer(self):
+        """Called by the refresh timer: when the shutdown timer runs out, warn with a countdown first."""
+        self._update_done_label()
+        action, at = self.s.power_timer_action, self.s.power_timer_at
+        if not action or not at or self._power_prompt is not None or power.seconds_left(at) > 0:
+            return
+        self._cancel_power_timer()  # one-shot: it runs once, whatever the answer
+        self._power_prompt = True  # until the countdown opens
+        QTimer.singleShot(0, lambda: self._power_countdown(action, "timer"))
 
     def _queue_done(self):
         action = self.s.when_queue_done
-        if action not in ("sleep", "shutdown"):
+        if action not in ("sleep", "shutdown", "restart") or self._power_prompt is not None:
             return
+        self._power_countdown(action, "done")
+
+    def _power_countdown(self, action: str, reason: str):
         from .dialogs import PowerCountdown
-        dlg = PowerCountdown(action, self)
-        if dlg.exec():
-            self.m.power_action(action)
+        self.show_normal()
+        dlg = PowerCountdown(action, self, reason=reason)
+        self._power_prompt = dlg
+        try:
+            go = dlg.exec()
+        finally:
+            self._power_prompt = None
+        if go:
+            self.m.power_action(action)  # saves the list first; running downloads reopen as paused
 
     def _update_limit_label(self):
         lim = self.m.effective_global_limit()

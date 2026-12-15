@@ -76,9 +76,10 @@ def _stylesheet(theme: str) -> str:
     QPushButton#Link {{ background: transparent; border: none; color: {c['accent']}; padding: 2px 0; }}
     QPushButton#Link:hover {{ text-decoration: underline; }}
     QPushButton:disabled {{ color: {c['muted']}; }}
-    QLineEdit, QSpinBox, QComboBox, QTimeEdit, QPlainTextEdit {{ background: {c['panel']};
+    QLineEdit, QSpinBox, QComboBox, QTimeEdit, QDateTimeEdit, QPlainTextEdit {{ background: {c['panel']};
         border: 1px solid {c['border']}; border-radius: 8px; padding: 6px 8px; selection-background-color: {c['accent']}; }}
-    QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QTimeEdit:focus, QPlainTextEdit:focus {{ border-color: {c['accent']}; }}
+    QLineEdit:focus, QSpinBox:focus, QComboBox:focus, QTimeEdit:focus, QDateTimeEdit:focus, QPlainTextEdit:focus {{ border-color: {c['accent']}; }}
+    QSpinBox:disabled, QDateTimeEdit:disabled, QTimeEdit:disabled {{ color: {c['muted']}; background: transparent; }}
     QLineEdit#Search {{ padding-left: 10px; min-width: 170px; max-width: 280px; }}
     QComboBox::drop-down {{ border: none; width: 22px; }}
     QComboBox QAbstractItemView {{ background: {c['panel']}; border: 1px solid {c['border']};

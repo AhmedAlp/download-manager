@@ -490,3 +490,30 @@ STRINGS.update({
     "Watch a web page for new links…": "Yeni bağlantılar için bir web sayfasını izle…",
 })
 STRINGS["Automatic (the page's title)"] = "Otomatik (sayfanın başlığı)"
+# Auto shutdown (dlm/ui/power.py)
+STRINGS.update({
+    "Shutdown timer": "Kapatma zamanlayıcısı",
+    "The shutdown timer is up.": "Kapatma zamanlayıcısının süresi doldu.",
+    "Unfinished downloads are kept; resume them next time.": "Bitmemiş indirmeler saklanır; bir dahaki sefere devam edin.",
+    "Auto shutdown on a timer…": "Zamanlayıcıyla otomatik kapat…",
+    "Cancel the timer": "Zamanlayıcıyı iptal et",
+    "Auto shutdown…": "Otomatik kapatma…",
+    "Auto shutdown": "Otomatik kapatma",
+    "Shut down in {time}": "{time} sonra kapanacak",
+    "Sleep in {time}": "{time} sonra uyku",
+    "Restart in {time}": "{time} sonra yeniden başlatma",
+    "After": "Şu kadar sonra",
+    "At a date and time": "Belirli bir tarih ve saatte",
+    "Turn off": "Devre dışı bırak",
+    "Runs every time the download list empties, until you turn it off.": "Siz kapatana kadar, indirme listesi her bittiğinde çalışır.",
+    "What to do": "Ne yapılsın",
+    "When": "Ne zaman",
+    "h": "sa",
+    "min": "dk",
+    "A one-minute warning with a Cancel button comes first, so you can stop it.": "Önce İptal düğmeli bir dakikalık uyarı çıkar, böylece durdurabilirsiniz.",
+    "At {time} ({left} from now).": "{time} saatinde (şu andan {left} sonra).",
+    "Pick a time at least one minute away.": "En az bir dakika sonrasını seçin.",
+    "Restart": "Yeniden başlat",
+    "Restart now": "Şimdi yeniden başlat",
+    "The computer restarts in {n} seconds.": "Bilgisayar {n} saniye içinde yeniden başlayacak.",
+})
