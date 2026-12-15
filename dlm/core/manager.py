@@ -876,8 +876,9 @@ class DownloadManager:
         if getattr(self, "ui_handles_power", False):
             return  # the window shows a countdown with Cancel, then calls power_action()
         action = self.settings.when_queue_done
-        if action == "shutdown" and sys.platform == "win32":
-            subprocess.Popen(["shutdown", "/s", "/t", "60", "/c", "Barq: downloads finished"])
+        if action in ("shutdown", "restart") and sys.platform == "win32":
+            flag = "/s" if action == "shutdown" else "/r"
+            subprocess.Popen(["shutdown", flag, "/t", "60", "/c", "Barq: downloads finished"])
         elif action == "sleep":
             self.power_action("sleep")
 
@@ -886,7 +887,9 @@ class DownloadManager:
             return
         self._save()
         if action == "shutdown":
-            subprocess.Popen(["shutdown", "/s", "/t", "5", "/c", "Barq: downloads finished"])
+            subprocess.Popen(["shutdown", "/s", "/t", "5", "/c", "Barq"])
+        elif action == "restart":
+            subprocess.Popen(["shutdown", "/r", "/t", "5", "/c", "Barq"])
         elif action == "sleep":
             subprocess.Popen(["rundll32.exe", "powrprof.dll,SetSuspendState", "0,1,0"])
 

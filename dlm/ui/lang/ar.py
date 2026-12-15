@@ -490,3 +490,30 @@ STRINGS.update({
     "Watch a web page for new links…": "راقب صفحة ويب بحثًا عن روابط جديدة…",
 })
 STRINGS["Automatic (the page's title)"] = "تلقائي (عنوان الصفحة)"
+# Auto shutdown (dlm/ui/power.py)
+STRINGS.update({
+    "Shutdown timer": "مؤقت الإيقاف",
+    "The shutdown timer is up.": "انتهى وقت مؤقت الإيقاف.",
+    "Unfinished downloads are kept; resume them next time.": "التنزيلات غير المكتملة محفوظة؛ استأنفها في المرة القادمة.",
+    "Auto shutdown on a timer…": "إيقاف تلقائي بمؤقت…",
+    "Cancel the timer": "إلغاء المؤقت",
+    "Auto shutdown…": "الإيقاف التلقائي…",
+    "Auto shutdown": "الإيقاف التلقائي",
+    "Shut down in {time}": "إيقاف التشغيل بعد {time}",
+    "Sleep in {time}": "السكون بعد {time}",
+    "Restart in {time}": "إعادة التشغيل بعد {time}",
+    "After": "بعد",
+    "At a date and time": "في تاريخ ووقت محدد",
+    "Turn off": "تعطيل",
+    "Runs every time the download list empties, until you turn it off.": "يعمل في كل مرة تنتهي فيها قائمة التنزيلات، حتى توقفه.",
+    "What to do": "ماذا تفعل",
+    "When": "متى",
+    "h": "س",
+    "min": "د",
+    "A one-minute warning with a Cancel button comes first, so you can stop it.": "يظهر أولًا تنبيه لمدة دقيقة مع زر إلغاء، لتتمكن من إيقافه.",
+    "At {time} ({left} from now).": "في {time} (بعد {left} من الآن).",
+    "Pick a time at least one minute away.": "اختر وقتًا بعد دقيقة واحدة على الأقل.",
+    "Restart": "إعادة التشغيل",
+    "Restart now": "إعادة التشغيل الآن",
+    "The computer restarts in {n} seconds.": "سيُعاد تشغيل الحاسوب بعد {n} ثانية.",
+})
